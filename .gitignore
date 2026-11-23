@@ -23,3 +23,6 @@ __pycache__/
 
 # Partial output left by an interrupted scripts/extract-tx-shape.sh run.
 .tx_shape.*.tsv
+
+# Per-block exports for the timing analyses (analysis/extract-blocks.sh); ~14 MB, regenerable.
+analysis/data/

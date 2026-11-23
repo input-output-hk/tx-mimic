@@ -6,6 +6,30 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-11-23
 
+### D10 — Timing model: interpretable layered Poisson rate, fitted by SQL, stored as YAML
+
+**Decision (Brian).** Arrivals are Poisson with rate = `mean_rate` × diurnal × layers, where:
+- diurnal is a single cosine with an `amplitude` and a `peak_hour_utc`;
+- each layer is a log-scale Ornstein–Uhlenbeck multiplier given as a `timescale_s` and a typical ×/÷ `factor` (4 layers: 1 h, 4 h, 2 days, 10 days);
+- `episodes` is empty by default. Mainnet's epoch 660 burst is reported only as a commented-out opt-in stress scenario.
+
+The spec is a hand-editable YAML file (`timing_schema_version: 1`). [sql/timing.sql.in](sql/timing.sql.in) computes every parameter, and [scripts/extract-timing.sh](scripts/extract-timing.sh) writes the YAML with the rendered SQL embedded (D3). The first fit is [data/poc/timing.yaml](data/poc/timing.yaml).
+
+**Rationale.** Brian: a user can hand-write a shape table to study a particular workload, and should be able to do the same for timing without deep statistical machinery. The use is load testing on a public testnet, so coarse representativeness suffices. Scaling load is one edit (`mean_rate`), and plain Poisson is a special case.
+
+**Alternatives considered** (all evaluated by simulation on epochs 596–668; [journal](journal/2026-11.md)):
+- Per-block series replayed or bootstrapped: exact, but about 1.5 M rows.
+- Plain rate series at R = 5, 15, or 60 minutes (105k / 35k / 8.8k rows): reproduces burstiness at scales ≥ R, but is a table of numbers, not something a person can write.
+- Empirical Haar cascade (4,096-second base plus split-fraction quantiles, after Riedi et al.'s Multifractal Wavelet Model): good fit with about 8.3k stored numbers, but not interpretable.
+- First-order Markov chain on per-bin counts (Brian's suggestion): fine within its step, but forgets within about an hour, so it is 10–40 times too smooth at 1 day.
+- Fractal (long-range-dependent) model: after removing the daily cycle and trend, correlation dies within about a day, so the data do not support it.
+
+**Known limitations.**
+- The band-pass estimate of each layer's σ is multiplied by a single calibration constant, 1.7, chosen by simulation so that Fano factors match within about 15% from 5 minutes to 1 week (❓🤖 **SCRUTINY**). A wavelet-variance fit would remove the constant.
+- One cosine flattens the real diurnal profile: 0.79–1.26, with a sharp rise to a 15–16 h UTC peak and a plateau to 21 h, against the cosine's ±0.18 around 17.5 h.
+- No weekly cycle (×1.17 on mainnet).
+- Fitted from inclusion times (block granularity), not mempool arrivals.
+
 ### D9 — Exclude epoch 660 from the shape table
 
 **Decision (Brian).** Leave epoch 660 out of the transaction-shape table. The window stays epochs 596–668 (D1) minus 660, so the shape table draws on 72 epochs.
