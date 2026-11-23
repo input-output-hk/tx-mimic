@@ -59,6 +59,21 @@ data PlanConfig = PlanConfig
     to 70 bytes, measured 2026-11-23); padding targets are capped this far below
     'pcMaxTxSize' so the built transaction stays within it
     -}
+    , pcAttributionBytes :: !Int64
+    {- ^ bytes txflow's mandatory label-674 attribution adds to a padded
+    transaction (67–72 measured, median 71; 2026-11-23). Accepted overhead
+    (Brian): padding aims at the mainnet size plus this, so that the built size
+    minus the attribution matches mainnet (design-history.md D18)
+    -}
+    , pcPadOvershootMeanBytes :: !Int64
+    {- ^ mean of txflow's padding overshoot (uniform over about 4–70 bytes, mean
+    36, measured); subtracted so built sizes center on the target
+    -}
+    , pcAttributionAuxOnlyBytes :: !Int64
+    {- ^ bytes the attribution adds when it is a transaction's only auxiliary
+    data: the whole map plus the body's auxiliary-data hash (102–107 measured,
+    median 106)
+    -}
     , pcInlineDatums :: !Bool
     , pcMaxMetadataBytes :: !Int64
     {- ^ metadata beyond this moves into padding (txflow's code caps metadata at
@@ -81,6 +96,9 @@ defaultPlanConfig =
         , pcPadMarginBytes = 16
         , pcMaxTxSize = 16384
         , pcPadOvershootBytes = 80
+        , pcAttributionBytes = 70
+        , pcPadOvershootMeanBytes = 36
+        , pcAttributionAuxOnlyBytes = 106
         , pcInlineDatums = False
         , pcMaxMetadataBytes = 8000
         }
@@ -169,6 +187,35 @@ naturalSizeEstimate datums md r =
         + (if md > 0 then md + md `div` 64 + 8 else 0)
         + 7 * srHasValidityStart r
 
+{- | Padding target for a row, or none (design-history.md D18).
+
+Sizes are compared without txflow's attribution, so the aim is a built size of
+mainnet size + attribution. Two choices, whichever lands nearer the mainnet size:
+
+* no padding: built size minus attribution is the natural size minus the
+  attribution, which is 'pcAttributionAuxOnlyBytes' when the transaction has no
+  other metadata (the attribution then brings the whole auxiliary data and its
+  hash) and 'pcAttributionBytes' otherwise;
+* padding to @p@, at least the natural size plus 'pcPadMarginBytes' (txflow
+  rejects a target not above the natural size) and at most 'pcMaxTxSize' minus
+  'pcPadOvershootBytes': built size ≈ @p@ + 'pcPadOvershootMeanBytes', minus
+  'pcAttributionBytes'.
+-}
+choosePad :: PlanConfig -> Int64 -> ShapeRow -> Maybe Int64
+choosePad cfg md row
+    | p > cap = Nothing
+    | abs (netPadded - goal) < abs (netUnpadded - goal) = Just p
+    | otherwise = Nothing
+  where
+    goal = srSizeBytes row
+    natural = naturalSizeEstimate (pcInlineDatums cfg) md row
+    attrUnpadded = if md > 0 then pcAttributionBytes cfg else pcAttributionAuxOnlyBytes cfg
+    netUnpadded = natural - attrUnpadded
+    cap = pcMaxTxSize cfg - pcPadOvershootBytes cfg
+    aim = goal + pcAttributionBytes cfg - pcPadOvershootMeanBytes cfg
+    p = min cap (max aim (natural + pcPadMarginBytes cfg + 1))
+    netPadded = p + pcPadOvershootMeanBytes cfg - pcAttributionBytes cfg
+
 data Avail = Avail {avReady :: !Int64, avDepth :: !Int, avRef :: !Ref}
 
 data Pre = Pre {preIndex :: !Int, preTime :: !Int64, preRow :: !ShapeRow, preInputs :: ![Ref], preDepth :: !Int}
@@ -210,10 +257,7 @@ planWorkload cfg durMs arrivals =
                 | c = Explicit (outNeed shares (Output i j))
                 | otherwise = MinValue
             row = preRow p
-            target = min (srSizeBytes row) (pcMaxTxSize cfg - pcPadOvershootBytes cfg)
-            pad
-                | target > naturalSizeEstimate (pcInlineDatums cfg) md row + pcPadMarginBytes cfg = Just target
-                | otherwise = Nothing
+            pad = choosePad cfg md row
             datums = if pcInlineDatums cfg then fromIntegral (srOutputsInlineDatum row) else 0
             md = min (pcMaxMetadataBytes cfg) (srMetadataBytes row)
          in PlannedTx i (preTime p) row (preInputs p) (preDepth p) (zipWith value [0 ..] consumed) pad datums md

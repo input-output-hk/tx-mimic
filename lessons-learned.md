@@ -6,6 +6,10 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ## 2026-11-23
 
+### Remove known overhead before judging fidelity: it can hide an error of the opposite sign
+
+txgen's size check first failed because txflow adds 67–107 bytes of mandatory attribution metadata to every transaction, so built transactions looked too large. Measuring that overhead exactly from the CBOR ([src/Leios/TxGen/Manifest.hs](src/Leios/TxGen/Manifest.hs)) and subtracting it showed the opposite problem: txflow's transactions are leaner than mainnet's (enterprise addresses, one signature), and most unpadded ones were 25–100 bytes *under* their mainnet size. Two errors of opposite sign had partly cancelled. Once the overhead was accepted, the fix was to pad to mainnet size plus the overhead. Measure every known, accepted overhead exactly and remove it, then judge what remains. A partly cancelling pair of errors looks like a smaller single error.
+
 ### txflow: the specification is ahead of the code; test against the binary, not the spec
 
 txflow's `specs/data-model.md` (format version 0) describes features the code does not yet implement, and the code enforces limits the spec states in prose. Found by running `txflow check` and `materialise` on txgen plans (vendor/txflow at `5c0b0c2`):

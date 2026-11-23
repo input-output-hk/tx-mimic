@@ -8,6 +8,7 @@ import Data.Int (Int64)
 import Data.List (sort)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Leios.TxGen.Fidelity (ColumnResult (..), Fidelity (..), Grade (..), assessFidelity, defaultFidelityConfig, haarWaveletVariance, ksStatistic)
 import Leios.TxGen.Plan
 import Leios.TxGen.Random (mkGen, split)
 import Leios.TxGen.Shape
@@ -147,6 +148,31 @@ main = hspec $ do
             let cfg = defaultPlanConfig
                 render = toLazyByteString . renderSpec (RenderConfig "x" 1 "w" "relay" "n2n" []) . planFrom rows 200 600000 cfg
              in render seed === render seed
+
+    describe "Fidelity" $ do
+        it "KS is 0 for identical distributions and 1 for disjoint ones" $ do
+            ksStatistic [1, 2, 3] [(1, 1), (2, 1), (3, 1)] `shouldBe` 0
+            ksStatistic [1, 2] [(5, 1), (6, 1)] `shouldBe` 1
+        it "KS respects reference weights" $
+            ksStatistic [1, 1, 1, 2] [(1, 3), (2, 1)] `shouldBe` 0
+        it "Haar wavelet variance of evenly spaced arrivals is 0" $
+            all ((== 0) . snd) (haarWaveletVariance 64000 1000 [500, 1500 .. 63500]) `shouldBe` True
+        it "Haar wavelet variance of Poisson arrivals is near the expected count per bin" $ do
+            let (ts, _) = arrivalTimes poissonTiming 0 3600000 36000 (mkGen 5)
+                fine = take 3 (haarWaveletVariance 3600000 1000 ts)
+            all (\(w, v) -> abs (v / (10 * fromIntegral w / 1000) - 1) < 0.1) fine `shouldBe` True
+        it "grades the realized phase-1 columns of a sampled plan as exact" $ do
+            Right table <- readShapeTable "data/poc/tx_shape.tsv.gz"
+            Right timing <- readTiming "data/poc/timing.yaml"
+            let (g1, g2) = split (mkGen 3)
+                n = 4000
+                (rows, _) = sampleRows table n g1
+                (ts, _) = arrivalTimes timing 0 3600000 n g2
+                plan = planWorkload defaultPlanConfig 3600000 (zip ts rows)
+                f = assessFidelity defaultFidelityConfig table timing 0 3600000 (mkGen 9) Nothing plan
+                gradeOf c = [crGrade r | r <- fColumns f, crName r == c]
+            map gradeOf ["n_inputs", "n_outputs", "metadata_bytes", "has_validity_start"] `shouldBe` replicate 4 [Exact]
+            gradeOf "n_script_inputs" `shouldBe` [NotRealized]
 
     describe "Txflow rendering" $
         it "emits one schedule release per transaction" $ do

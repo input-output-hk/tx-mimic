@@ -46,6 +46,17 @@ bash scripts/txflow-offline-check.sh run.yaml
 
 The same seed and inputs give a byte-identical plan.
 
+Check a plan's fidelity to its inputs (design-history D18). This uses the same inputs as `plan`, adds txflow's built sizes with `--manifest`, and exits with status 1 on fail:
+
+```bash
+cabal run txgen -- check \
+  --shape data/poc/tx_shape.tsv.gz --timing data/poc/timing.yaml \
+  --count 10000 --duration 1h --seed 42 --start-hour-utc 15 \
+  [--manifest run.manifest.json]
+```
+
+The report grades each shape column (Kolmogorov–Smirnov distance to the table; exact, approximate, off, or not realized in the current phase), the correlations between realized columns, and the arrivals' Haar wavelet variance per time scale against simulations of the timing spec. `plan` appends the same section to its report.
+
 ## Inputs
 
 - **Shape table** (`*.tsv` or `*.tsv.gz`): one row per transaction shape, with columns defined in [sql/tx_shape.sql.in](sql/tx_shape.sql.in). Rows are sampled whole, in proportion to `weight`. A hand-written table needs only `size_bytes`, `n_inputs` and `n_outputs`; other columns default to 0 and `weight` to 1.

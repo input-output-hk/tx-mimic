@@ -6,6 +6,43 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-11-23
 
+### D19 — Sequence: feature-complete before scaling
+
+**Decision (Brian).** After the fidelity check (D18), build phase 2 (native assets) and then phase 3 (Plutus, reference scripts, datum-only reference inputs). Only then do another Musashi run or replace the `cardano-cli` submission stopgap with a dedicated client (node-to-client or node-to-node).
+
+**Rationale (Brian).** A feature-complete capability should come before scaling.
+
+**Alternative considered.** 🤖 proposed a medium Musashi run (1,000 transactions over 1 hour) and the submission-client decision before phases 2 and 3, to get live-network observations sooner.
+
+### D18 — Fidelity check: KS per column, correlations, wavelet-variance timing band, built sizes
+
+**Decision (🤖, implementing AGENTS.md's ground rule "Validation is part of the pipeline"; thresholds for Brian's review).** `txgen check` (and the report of `txgen plan`) assesses a plan with [src/Leios/TxGen/Fidelity.hs](src/Leios/TxGen/Fidelity.hs). `check` exits non-zero when the verdict is fail.
+- **Columns.** The two-sample Kolmogorov–Smirnov (KS) statistic between the weighted table and both the *sampled* and the *realized* values (the plan's emitted values, or txflow's built sizes with `--manifest`). Grades for realized columns: *exact* when KS is at most the α = 0.01 sampling-noise bound `1.628 √((n + m)/(n m))`, *approximate* up to 0.10, *off* beyond. Columns the current phase does not generate are *not realized*, with their gap still shown.
+- **Joint structure.** Pearson correlation of `log(1 + x)` between pairs of realized columns, weighted table vs realized. Exact up to 0.05, approximate up to 0.10.
+- **Timing.** Haar wavelet variance of arrival counts at dyadic bin widths from 1 s, compared with the range over 39 independent simulations of the same timing spec at the same count and duration. Pass when at most 10% of scales (at least 1) fall outside. A Poisson reference is shown.
+- **Built sizes** (with `--manifest`): padded transactions reaching their target, the largest overshoot, and the mean excess of unpadded transactions over their mainnet size.
+
+**Verdict.** Pass when no realized column or correlation is off, the timing passes, and every padded transaction reaches its target.
+
+**Alternatives considered.**
+- Comparing means only (the earlier report): it hides shape differences.
+- Fano factors for timing: they are distorted by the diurnal cycle and trend.
+- Comparing timing against mainnet directly: the timing spec (D10) is the contract for arrivals; its fit to mainnet is documented in the journal.
+
+**First result (10,000 transactions over 1 hour, seed 42): fail, on `size_bytes` alone** (KS 0.185 with txflow's built sizes; bound 0.028). Everything else realized is exact, including all six correlations; timing has 0 of 8 scales outside the band. The cause is txflow's mandatory attribution metadata (CIP-20 label 674: `txflow/1 cli`, spec hash, run ID; about 100 bytes with the auxiliary-data hash it forces into the body). It sets a minimum built size of 307 bytes (1 input, 1 output) against about 200 on mainnet; 19.4% of the shape table's rows are below 307 bytes. **Open for Brian:** patch txflow to make attribution optional for txgen runs, or accept the gap. The attribution exists so mempool monitors on shared testnets can recognize txflow traffic.
+
+> [!TIP]
+> **Resolved 2026-11-23 (Brian: "Don't worry about the extra metadata needed by txflow, but investigate other discrepancies").**
+> - **Attribution is accepted overhead and excluded from size comparisons.** [src/Leios/TxGen/Manifest.hs](src/Leios/TxGen/Manifest.hs) measures it exactly from each built transaction's CBOR: 67–72 bytes beside other auxiliary data, and 102–107 when it is the only auxiliary data, because it then brings the whole map and the body's 35-byte hash.
+> - **Second discrepancy, found by excluding it.** txflow builds leaner transactions than mainnet (enterprise addresses, one signature), so padding to the mainnet size left many transactions *under* their size. The planner now pads to mainnet size + attribution (70) − mean padding overshoot (36), and pads only when that lands nearer the mainnet size than leaving the transaction unpadded (`choosePad` in [src/Leios/TxGen/Plan.hs](src/Leios/TxGen/Plan.hs)).
+> - **Result** (10,000 over 1 hour, seed 42, txflow-built sizes): **verdict pass**. `size_bytes` is approximate, KS 0.079 (from 0.185), mean 1,244.7 vs 1,248.1. Padded transactions' attribution-free size minus mainnet size: median +5, middle half −15 to +23 bytes. Unpadded ones: median −26.
+> - **Residual.** Granularity: 64-byte padding chunks, and the all-or-nothing cost of creating auxiliary data. KS is sensitive to it because mainnet sizes cluster at exact values. **Open for Brian:** keep KS for size, or grade size at txflow's padding resolution (for example, KS on 64-byte bins).
+
+> [!TIP]
+> **Decided 2026-11-23 (Brian):** grade `size_bytes` at 64-byte resolution (KS on 64-byte bins), txflow's padding granularity. Every other column is graded at its exact values. Result with txflow-built sizes:
+> - 10,000 over 1 hour: KS 0.067, approximate, pass.
+> - 100,000 over 1 day: KS 0.067, approximate, pass; 84,176 padded, all reaching their target; timing 1 scale outside its band, within the allowance.
+
 ### D17 — Musashi access: Leios-prototype cardano-cli, a forwarded socket, and a local run key
 
 **Decision (Brian; implementation 🤖).**

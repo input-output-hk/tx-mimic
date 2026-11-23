@@ -23,6 +23,8 @@ library
   import:          warnings
   hs-source-dirs:  src
   exposed-modules:
+    Leios.TxGen.Fidelity
+    Leios.TxGen.Manifest
     Leios.TxGen.Plan
     Leios.TxGen.Random
     Leios.TxGen.Report
@@ -33,6 +35,7 @@ library
   build-depends:
     , aeson
     , array
+    , base16-bytestring
     , base               >=4.21 && <5
     , bytestring
     , containers
@@ -46,9 +49,11 @@ executable txgen
   main-is:        Main.hs
   ghc-options:    -threaded -rtsopts
   build-depends:
+    , aeson
     , base
     , base16-bytestring
     , bytestring
+    , containers
     , cryptohash-sha256
     , leios-txgen
     , optparse-applicative
