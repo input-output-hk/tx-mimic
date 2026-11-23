@@ -6,6 +6,39 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-11-23
 
+### D12 — Shape table schema version 2 (20 columns)
+
+**Decision (Brian: "slightly simplify our current schema and data" to conform to txflow; column choices proposed by 🤖).** Drop `n_required_signers`, `n_withdrawals`, and `plutus_versions`; restore `n_outputs_script_address`. All 20 columns map to txflow graph-IR constructs.
+
+**What is lost** (5,000-row sample, ❓🤖 **SCRUTINY**):
+- Required signers (33% of transactions, p99 2): about 30 bytes each, still covered by size padding.
+- Withdrawals (4% key-based, 14.8% script-based): reward-account lookups. The script withdrawals' execution units remain in `exunits_mem`/`exunits_steps`, which sum redeemers of all purposes, and are carried by script inputs instead.
+- Plutus V1/V2 (24.9% use only V1/V2): cost-model differences. The execution budget is kept, run as V3.
+
+**What is gained.** `n_outputs_script_address` maps to `to: script:<v>`. Mainnet's script pool is nearly self-balancing: 0.691 script-address outputs vs 0.665 script inputs per transaction. Routing outputs as mainnet did needs more up-front funding than free routing (13.6% vs 6.7% of inputs for 100,000 transactions over 24 h with a 60 s lag; 184 vs 91 funding transactions; [journal](journal/2026-11.md)). With unlimited tADA on Musashi that cost is negligible.
+
+**Verification.** Re-extraction with the same seed selects the same 5,000 transactions, with unchanged values in every column common to versions 1 and 2.
+
+### D11 — Conform to txflow's graph-IR syntax and semantics, but not its own limits
+
+**Decision (Brian).** The transaction plan follows txflow's graph IR ([specs/data-model.md](https://github.com/input-output-hk/txflow/blob/main/specs/data-model.md), format `version: 0`, last changed 2026-11-05): `sources`, `txs`, `inputs`, `reference_inputs`, `collateral`, `mint`, `outputs` (`to`, `lovelace: <n>|min|change`, `tokens`, `datum`, `pad_bytes`, `reference_script`), `validators`, `validity`, `metadata`, and the schedule's syntax.
+
+**Ignored:** txflow's own limits:
+- the one-hour cap on schedule offsets (in the specification, §5);
+- the 200,000-send cap (code only: `MAX_SENDS`);
+- the 8 KB metadata cap (specification, §2, "txflow's own");
+- the 200-output funding split (describes materialise).
+
+**Obeyed:** mainnet protocol limits: `maxTxSize`, `maxTxExecutionUnits`, reference-script size limits, `maxValueSize`, and the cost-model floor of about 160 CPU steps per memory unit (0.5% of sampled Plutus transactions fall below it and must be adjusted).
+
+**Rationale.** We are close to conformant already, and sharing the format keeps the work interoperable with txflow. Its limits exist for txflow's own tooling, not the ledger.
+
+**Submission.** We will likely write a custom Haskell client rather than use txflow's relay bridge, which runs `cardano-cli transaction submit` against a node socket (`docs/bridge.md`). Candidate references: cardano-node `bench/tx-generator` (node-to-node TxSubmission in `GeneratorTx/NodeToNode.hs` and `SubmissionClient.hs`) and cardano-api's local-socket submission.
+
+**Open.**
+- Whether txflow's `always_succeeds` validators burn their declared budget. Brian says they do, but no implementation was found under that name in txflow's Rust sources on `main` (2026-11-23); the burner (`crates/txflow/src/burner.rs`) exists.
+- Which execution-unit ratios such validators can reach.
+
 ### D10 — Timing model: interpretable layered Poisson rate, fitted by SQL, stored as YAML
 
 **Decision (Brian).** Arrivals are Poisson with rate = `mean_rate` × diurnal × layers, where:

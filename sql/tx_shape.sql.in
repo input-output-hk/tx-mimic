@@ -1,9 +1,12 @@
--- tx_shape — per-transaction shape table for leios-txgen (table schema version 1)
+-- tx_shape — per-transaction shape table for leios-txgen (table schema version 2)
 --
--- One row per sampled valid mainnet transaction, with 22 columns of integer
+-- One row per sampled valid mainnet transaction, with 20 columns of integer
 -- characteristics in native units (bytes, execution units, counts). This is
 -- design level B (design-history.md D6): per-transaction aggregates only, with
--- no auxiliary tables and no script identities.
+-- no auxiliary tables and no script identities. Schema version 2 (D12) keeps only
+-- what the txflow graph IR can express (D11): it drops required signers,
+-- withdrawals and Plutus versions (their execution units stay in exunits_*), and
+-- restores outputs locked at script addresses.
 --
 -- Template placeholders, substituted by scripts/extract-tx-shape.sh; the
 -- rendered SQL is embedded verbatim in the provenance sidecar (D3):
@@ -33,19 +36,18 @@
 --   n_outputs_with_assets          outputs carrying at least one native asset
 --   n_asset_entries                native-asset entries summed over outputs (ma_tx_out rows)
 --   n_outputs_inline_datum         outputs with an inline datum
+--   n_outputs_script_address       outputs locked at a script address (txflow `to: script:<v>`)
 --   metadata_bytes                 sum of per-label metadata CBOR bytes (tx_metadata.bytes)
---   n_required_signers             extra_key_witness rows
 --   has_validity_start             1 if tx.invalid_before is set, else 0
 --   n_script_inputs                spent inputs with a redeemer
---   exunits_mem                    sum of redeemer memory units
---   exunits_steps                  sum of redeemer CPU steps
---   plutus_versions                bitmask of executed scripts' versions: 1=V1 2=V2 4=V3
+--   exunits_mem                    sum of redeemer memory units (all purposes, including
+--                                  withdrawals and minting)
+--   exunits_steps                  sum of redeemer CPU steps (all purposes)
 --   n_ref_scripts                  script-bearing reference inputs plus script-bearing
 --                                  spent inputs, duplicates counted (the ledger's
 --                                  reference-script fee basis)
 --   ref_script_bytes               sum of those scripts' serialized sizes, duplicates counted
 --   n_reference_inputs_datum_only  reference inputs with an inline datum and no script
---   n_withdrawals                  withdrawal rows (mostly zero-amount "withdraw-zero" on mainnet)
 --   n_mint_entries                 mint or burn entries (ma_tx_mint rows)
 --   witness_script_bytes           scripts carried in the witness set (tx.script_size)
 --   weight                         1 for raw sampled rows
@@ -90,7 +92,7 @@ rti AS MATERIALIZED (
   WHERE r.tx_in_id IN (SELECT id FROM s)
 ),
 rdm AS MATERIALIZED (
-  SELECT r.tx_id, r.unit_mem, r.unit_steps, r.script_hash
+  SELECT r.tx_id, r.unit_mem, r.unit_steps
   FROM redeemer r
   WHERE r.tx_id IN (SELECT id FROM s)
 ),
@@ -112,12 +114,7 @@ refs AS (
 red AS (
   SELECT rdm.tx_id AS id,
          sum(rdm.unit_mem)   AS exunits_mem,
-         sum(rdm.unit_steps) AS exunits_steps,
-         bit_or(CASE (SELECT sc.type FROM script sc WHERE sc.hash = rdm.script_hash)
-                     WHEN 'plutusV1' THEN 1
-                     WHEN 'plutusV2' THEN 2
-                     WHEN 'plutusV3' THEN 4
-                     ELSE 0 END) AS plutus_versions
+         sum(rdm.unit_steps) AS exunits_steps
   FROM rdm
   GROUP BY rdm.tx_id
 )
@@ -130,17 +127,15 @@ SELECT
   coalesce(outs.n_outputs_with_assets, 0)                      AS n_outputs_with_assets,
   coalesce(outs.n_asset_entries, 0)                            AS n_asset_entries,
   coalesce(outs.n_outputs_inline_datum, 0)                     AS n_outputs_inline_datum,
+  coalesce(outs.n_outputs_script_address, 0)                   AS n_outputs_script_address,
   coalesce(meta.metadata_bytes, 0)                             AS metadata_bytes,
-  coalesce(sig.n, 0)                                           AS n_required_signers,
   (s.invalid_before IS NOT NULL)::int                          AS has_validity_start,
   coalesce(ins.n_script_inputs, 0)                             AS n_script_inputs,
   coalesce(red.exunits_mem, 0)                                 AS exunits_mem,
   coalesce(red.exunits_steps, 0)                               AS exunits_steps,
-  coalesce(red.plutus_versions, 0)                             AS plutus_versions,
   coalesce(refs.n_ref_with_script, 0) + coalesce(ins.n_spent_ref, 0)   AS n_ref_scripts,
   coalesce(refs.ref_bytes, 0) + coalesce(ins.spent_ref_bytes, 0)       AS ref_script_bytes,
   coalesce(refs.n_datum_only, 0)                               AS n_reference_inputs_datum_only,
-  coalesce(wd.n, 0)                                            AS n_withdrawals,
   coalesce(mint.n, 0)                                          AS n_mint_entries,
   s.script_size                                                AS witness_script_bytes,
   1                                                            AS weight
@@ -168,14 +163,13 @@ CROSS JOIN LATERAL (
   SELECT count(*)                               AS n_outputs,
          count(*) FILTER (WHERE ma.n > 0)       AS n_outputs_with_assets,
          coalesce(sum(ma.n), 0)                 AS n_asset_entries,
-         count(o.inline_datum_id)               AS n_outputs_inline_datum
+         count(o.inline_datum_id)               AS n_outputs_inline_datum,
+         count(*) FILTER (WHERE o.address_has_script) AS n_outputs_script_address
   FROM tx_out o
   CROSS JOIN LATERAL (SELECT count(*) AS n FROM ma_tx_out m WHERE m.tx_out_id = o.id) ma
   WHERE o.tx_id = s.id
 ) outs
 CROSS JOIN LATERAL (SELECT sum(octet_length(m.bytes)) AS metadata_bytes FROM tx_metadata m WHERE m.tx_id = s.id) meta
-CROSS JOIN LATERAL (SELECT count(*) AS n FROM extra_key_witness k WHERE k.tx_id = s.id) sig
-CROSS JOIN LATERAL (SELECT count(*) AS n FROM withdrawal w WHERE w.tx_id = s.id) wd
 CROSS JOIN LATERAL (SELECT count(*) AS n FROM ma_tx_mint mm WHERE mm.tx_id = s.id) mint
 ORDER BY s.id   -- chain order
 ) TO STDOUT WITH (FORMAT csv, DELIMITER E'\t', HEADER);

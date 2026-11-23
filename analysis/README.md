@@ -25,5 +25,6 @@ Run each with `python3 -I analysis/<script> analysis/data/blocks_596_668.tsv.gz`
 | [timing_cascade.py](timing_cascade.py) | Empirical Haar cascade (wavelet multipliers) | same entry, first follow-up |
 | [timing_markov.py](timing_markov.py) | First-order Markov chain, "N following M" | same entry, second follow-up |
 | [timing_layers.py](timing_layers.py) | Interpretable layered model (adopted, D10) and the σ calibration factor 1.7 | same entry, third follow-up |
+| [utxo_plan.py](utxo_plan.py) | Pre-run UTxO planning: up-front funding and chain depth by lag and routing policy (input: `data/poc/tx_shape.tsv.gz`) | "Pre-run UTxO planning experiment" |
 
 Runtimes are about 10–25 s each.
