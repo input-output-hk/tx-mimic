@@ -1,0 +1,3 @@
+[submodule "vendor/txflow"]
+	path = vendor/txflow
+	url = https://github.com/input-output-hk/txflow.git

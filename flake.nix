@@ -169,6 +169,21 @@
             pkgs.yamllint # lints deploy/ kube YAML
             pkgs.kubeconform # schema-checks kube YAML before `podman kube play`
 
+            # --- Rust: build, test and patch txflow (vendor/txflow submodule; D15) ---
+            # Toolchain from nixpkgs, not rustup/fenix: txflow pins no
+            # rust-toolchain file and its CI uses plain `stable`, so one
+            # nixpkgs-pinned stable toolchain is enough. Bump with nixpkgs.
+            pkgs.rustc
+            pkgs.cargo
+            pkgs.rustfmt # txflow CI: cargo fmt --all --check
+            pkgs.clippy # txflow CI: cargo clippy --workspace --all-targets -D warnings
+            pkgs.rust-analyzer
+            # DELIBERATE OMISSIONS: the wasm32-unknown-unknown target (only for
+            # txflow-wasm, the browser build of its spec check) and Node 22 (only
+            # for txflow's relay bridge and its tests); we use neither. Adding
+            # wasm needs a toolchain with that target's std (rust-overlay or
+            # fenix), not nixpkgs' rustc.
+
             # --- General ---
             pkgs.git
             pkgs.gh # read related repositories (txflow, leios-tools, cardano-cli) without cloning
@@ -202,6 +217,9 @@
           shellHook = ''
             # GHC and cabal misbehave with non-UTF-8 locales; C.UTF-8 is built into glibc.
             export LANG="''${LANG:-C.UTF-8}"
+            # Cargo's registry and build caches go to $HOME (writable in the
+            # container); an existing CARGO_HOME is kept.
+            export CARGO_HOME="''${CARGO_HOME:-$HOME/.cargo}"
             export PS1=$(printf '\n\001\033[1;32m\002[nix develop:\\w]\\$\001\033[0m\002 ')
           '';
         };
