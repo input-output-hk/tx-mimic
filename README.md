@@ -57,6 +57,28 @@ cabal run txgen -- check \
 
 The report grades each shape column (Kolmogorov–Smirnov distance to the table; exact, approximate, off, limited (realized only as far as txflow allows: `n_script_inputs` is 0 or 1), or not realized in the current phase), the correlations between realized columns, and the arrivals' Haar wavelet variance per time scale against simulations of the timing spec. `plan` appends the same section to its report.
 
+### Running a batch on Musashi
+
+One command runs a whole batch:
+1. builds a chain context from the node;
+2. plans, with the start hour set to the schedule's real start;
+3. materialises the plan with txflow;
+4. gates on the fidelity check and a fee cap;
+5. submits on schedule, retrying children whose parents are not yet spendable;
+6. waits until every accepted transaction is on chain;
+7. sweeps the run address back to the wallet (burning leftover tokens);
+8. writes `summary.txt`.
+
+```bash
+export CARDANO_NODE_SOCKET_PATH=/path/to/musashi.socket   # default ./musashi.socket
+bash scripts/run-batch.sh batch10k-a            # runs/YYYY-MM-DD-batch10k-a/
+COUNT=300 DURATION=10m ALLOW_FIDELITY_FAIL=1 bash scripts/run-batch.sh smoke
+```
+
+It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cli`, `jq`, `cabal` and the txflow binary (built with cargo if missing). The script header documents its settings: `COUNT` (10000), `DURATION` (1h), `LAG` (300s), `SEED`, `MAX_FEES_TADA` (9000), `DRY_RUN=1` (stop before submitting), `SKIP_SWEEP=1` and `CABAL_BUILDDIR`. The steps are also separate scripts: [scripts/musashi-context.sh](scripts/musashi-context.sh), [scripts/submit-manifest.sh](scripts/submit-manifest.sh), [scripts/check-inclusion.sh](scripts/check-inclusion.sh) and [scripts/sweep-run.sh](scripts/sweep-run.sh).
+
+Outside the agent container, run it inside `nix develop` with `CABAL_BUILDDIR=dist-host`, so cabal's absolute paths do not clash with the container's `dist-newstyle`. On a machine that has not built the project before, run `cabal update` once first; the package index is per user, and `cabal.project` pins its `index-state`.
+
 ## Inputs
 
 - **Shape table** (`*.tsv` or `*.tsv.gz`): one row per transaction shape, with columns defined in [sql/tx_shape.sql.in](sql/tx_shape.sql.in). Rows are sampled whole, in proportion to `weight`. A hand-written table needs only `size_bytes`, `n_inputs` and `n_outputs`; other columns default to 0 and `weight` to 1.
