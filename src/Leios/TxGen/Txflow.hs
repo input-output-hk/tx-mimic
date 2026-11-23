@@ -1,0 +1,154 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+{- | Render a 'Plan' as a txflow experiment spec (design-history.md D11): txflow's
+graph-IR syntax and semantics (specs/data-model.md, format @version: 0@), with
+explicit @sources@, @txs@ and a per-transaction @schedule@. txflow's own limits
+(one-hour offsets, 8 KB metadata, …) are deliberately not enforced here.
+
+Names: sources @sNNNNNN@, workload transactions @tNNNNNN@, clean-up
+transactions @cNNNNNN@ (zero-padded to a common width). Labels: @workload@ and
+@cleanup@. Every output goes to the single run wallet.
+-}
+module Leios.TxGen.Txflow (
+    RenderConfig (..),
+    renderSpec,
+    metadataLabel,
+) where
+
+import Data.ByteString.Builder (Builder, int64Dec, intDec, string7, stringUtf8, word64Dec)
+import Data.Int (Int64)
+import Data.List (intersperse)
+import Data.Word (Word64)
+import Leios.TxGen.Plan
+import Leios.TxGen.Shape (ShapeRow (..))
+
+data RenderConfig = RenderConfig
+    { rcExperiment :: !String
+    , rcSeed :: !Word64
+    , rcWallet :: !String
+    , rcTarget :: !String
+    , rcVia :: !String
+    , rcHeader :: ![String]
+    -- ^ comment lines written at the top (provenance)
+    }
+
+{- | Metadata label carrying the planned @metadata_bytes@ (txflow reserves 674,
+1022 and, for padding, 1023).
+-}
+metadataLabel :: Int
+metadataLabel = 1000
+
+renderSpec :: RenderConfig -> Plan -> Builder
+renderSpec rc plan =
+    mconcat
+        [ foldMap (\l -> "# " <> stringUtf8 l <> "\n") (rcHeader rc)
+        , "version: 0\n"
+        , "experiment: " <> quoted (rcExperiment rc) <> "\n"
+        , "seed: " <> word64Dec (rcSeed rc) <> "\n"
+        , "wallets: { " <> wallet <> ": {} }\n"
+        , "sources:\n"
+        , foldMap source (zip [0 ..] (planSources plan))
+        , "txs:\n"
+        , foldMap workloadTx (planTxs plan)
+        , foldMap cleanupTx (planCleanup plan)
+        , "schedule:\n  releases:\n"
+        , foldMap (\t -> release (txName (ptIndex t)) (ptTimeMs t)) (planTxs plan)
+        , foldMap (\c -> release (cleanupName (ctIndex c)) (ctTimeMs c)) (planCleanup plan)
+        ]
+  where
+    wallet = string7 (rcWallet rc)
+    width =
+        maximum
+            [6, digits (length (planSources plan)), digits (length (planTxs plan)), digits (length (planCleanup plan))]
+    digits = length . show
+    padded c i = let s = show i in string7 (c : replicate (width - length s) '0' ++ s)
+    sourceName = padded 's'
+    txName = padded 't'
+    cleanupName = padded 'c'
+    refName (Source s) = sourceName s
+    refName (Output i j) = txName i <> "." <> intDec j
+    refName (CleanupOutput c) = cleanupName c <> ".0"
+    list xs = "[" <> mconcat (intersperse ", " xs) <> "]"
+    source (s, v) = "  " <> sourceName s <> ": { owner: " <> wallet <> ", lovelace: " <> int64Dec v <> " }\n"
+
+    workloadTx t =
+        let row = ptRow t
+            nInline = fromIntegral (srOutputsInlineDatum row) :: Int
+            outs = zipWith (output (ptPadBytes t) nInline) [0 ..] (ptOutputs t)
+            meta
+                | srMetadataBytes row > 0 =
+                    ", metadata: { " <> intDec metadataLabel <> ": " <> list (map quotedB (metadataItems (srMetadataBytes row))) <> " }"
+                | otherwise = ""
+            validity = if srHasValidityStart row > 0 then ", validity: { from: 0 }" else ""
+         in "  "
+                <> txName (ptIndex t)
+                <> ": { inputs: "
+                <> list (map refName (ptInputs t))
+                <> ", outputs: "
+                <> list outs
+                <> ", labels: [workload]"
+                <> meta
+                <> validity
+                <> " }\n"
+
+    output :: Maybe Int64 -> Int -> Int -> OutValue -> Builder
+    output pad nInline j v =
+        "{ to: "
+            <> wallet
+            <> ", lovelace: "
+            <> lovelace v
+            <> (if j == 0 then maybe "" (\p -> ", pad_bytes: " <> int64Dec p) pad else "")
+            <> (if j < nInline then ", datum: { inline: " <> quoted inlineDatum <> " }" else "")
+            <> " }"
+    lovelace (Explicit n) = int64Dec n
+    lovelace MinValue = "min"
+    lovelace ChangeValue = "change"
+
+    cleanupTx c =
+        "  "
+            <> cleanupName (ctIndex c)
+            <> ": { inputs: "
+            <> list (map refName (ctInputs c))
+            <> ", outputs: [{ to: "
+            <> wallet
+            <> ", lovelace: change }], labels: [cleanup] }\n"
+
+    release name ms =
+        "    - { select: { names: ["
+            <> name
+            <> "] }, target: "
+            <> string7 (rcTarget rc)
+            <> ", via: "
+            <> string7 (rcVia rc)
+            <> ", at: "
+            <> int64Dec ms
+            <> "ms }\n"
+
+-- | A 32-byte CBOR byte string (@0x5820@ header), as an inline datum.
+inlineDatum :: String
+inlineDatum = "5820" ++ replicate 64 '0'
+
+{- | Metadata items whose CBOR encoding totals about @n@ bytes: 64-byte byte
+strings (66 bytes encoded, the ledger's per-string maximum) plus one shorter
+remainder, written in txflow's @0x@ hex form.
+-}
+metadataItems :: Int64 -> [String]
+metadataItems n =
+    let full = fromIntegral (n `div` 66) :: Int
+        rest = fromIntegral (n `mod` 66) :: Int
+        item k = "0x" ++ replicate (2 * k) 'a'
+        tailItem
+            | rest > 2 = [item (rest - 2)]
+            | full == 0 = [item 1]
+            | otherwise = []
+     in replicate full (item 64) ++ tailItem
+
+quoted :: String -> Builder
+quoted s = "\"" <> stringUtf8 (concatMap esc s) <> "\""
+  where
+    esc '"' = "\\\""
+    esc '\\' = "\\\\"
+    esc c = [c]
+
+quotedB :: String -> Builder
+quotedB = quoted

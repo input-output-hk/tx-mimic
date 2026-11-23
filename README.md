@@ -1,0 +1,44 @@
+# leios-txgen
+
+Plans Cardano transaction workloads that mimic mainnet, for load testing Leios testnets such as Musashi. It samples a transaction-shape table and a timing spec, both extracted from mainnet with cardano-db-sync, and writes a [txflow](https://github.com/input-output-hk/txflow) experiment spec. txflow then funds, builds, signs and submits it.
+
+Status: **phase 1** (ADA-only transactions). Native assets (phase 2) and Plutus scripts, reference scripts and datum-only reference inputs (phase 3) come next. Decisions and their rationale are in [design-history.md](design-history.md) (D1–D14); agent and contributor instructions are in [AGENTS.md](AGENTS.md).
+
+## Usage
+
+Build and test inside the Nix dev shell ([flake.nix](flake.nix)):
+
+```bash
+cabal build all
+cabal test
+```
+
+Plan 10,000 transactions over one hour from the proof-of-concept inputs in [data/poc/](data/poc/README.md):
+
+```bash
+cabal run txgen -- plan \
+  --shape data/poc/tx_shape.tsv.gz --timing data/poc/timing.yaml \
+  --count 10000 --duration 1h --seed 42 --start-hour-utc 15 \
+  --out run.yaml
+```
+
+This writes:
+- `run.yaml`: a txflow experiment spec (`version: 0`) with explicit funding `sources`, workload transactions (`t…`, label `workload`), clean-up transactions (`c…`, label `cleanup`, D14) that consolidate every leftover output, and one schedule release per transaction;
+- `run.report.yaml`: funding and clean-up overhead, chain depth, workload means against the shape table, the share of transactions using features phase 1 does not yet realize, and the arrival-rate scale and burstiness.
+
+Options (`txgen plan --help`):
+- `--lag` (default 60s): minimum age of an output before it is reused.
+- `--max-depth` (default 50): longest dependency chain.
+- `--start-hour-utc`: the hour of day for the diurnal term.
+- `--experiment`, `--wallet`, `--target` (default `relay`), `--via` (default `n2n`): txflow names.
+
+Durations are written like `3600`, `90m`, `1h` or `500ms`.
+
+The same seed and inputs give a byte-identical plan.
+
+## Inputs
+
+- **Shape table** (`*.tsv` or `*.tsv.gz`): one row per transaction shape, with columns defined in [sql/tx_shape.sql.in](sql/tx_shape.sql.in). Rows are sampled whole, in proportion to `weight`. A hand-written table needs only `size_bytes`, `n_inputs` and `n_outputs`; other columns default to 0 and `weight` to 1.
+- **Timing spec** (YAML): mean rate, diurnal amplitude and peak, burst layers and optional episodes (D10). See [data/poc/timing.yaml](data/poc/timing.yaml). The planner draws exactly `--count` arrivals over `--duration` from one simulated rate path. `mean_rate` is only used to report the scale factor.
+
+To regenerate both from db-sync, see [data/poc/README.md](data/poc/README.md).

@@ -1,0 +1,7 @@
+packages: .
+
+-- Pinned so builds are reproducible (AGENTS.md § Haskell). Bump deliberately, in its own commit.
+-- No CHaP yet: the planner (D13) depends on no Cardano libraries.
+index-state: hackage.haskell.org 2026-11-23T18:03:55Z
+
+tests: True

@@ -26,3 +26,7 @@ __pycache__/
 
 # Per-block exports for the timing analyses (analysis/extract-blocks.sh); ~14 MB, regenerable.
 analysis/data/
+
+# Plans written by the README's example `txgen plan ... --out run.yaml` (regenerable).
+/run.yaml
+/run.report.yaml

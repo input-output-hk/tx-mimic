@@ -6,6 +6,19 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-11-23
 
+### D13 — txgen: a pure planner library and CLI that emits txflow experiment specs
+
+**Decision (Brian, accepting 🤖's proposal).**
+- **Names.** Haskell package `leios-txgen`, executable `txgen`, modules `Leios.TxGen.*`.
+- **Command.** `txgen plan` turns (shape table, timing spec, transaction count, duration, seed) into a txflow experiment spec (`version: 0`) with explicit `sources`, `txs` and a per-transaction `schedule` (D11). The planner is pure and seeded; it needs no cardano-api, because txflow's materialise step does coin selection, fees and signing. `txgen check` (fidelity) follows.
+- **Phasing.** Phase 1: ADA only (input and output counts, lovelace values, size padding, metadata, validity start, inline datums, schedule, up-front funding, clean-up). Phase 2: native assets (setup-minted token pool, `mint`). Phase 3: Plutus (script inputs, reference scripts, datum-only reference inputs).
+- **Scripts.** Until txflow builds `validators` (its spec §3 marks them "not built yet"), use txflow's `cost` burner behind `--scripts=cost|validators`. It adds one fuel input per Plutus transaction, so `n_inputs` is off by one there. Implementing `always_succeeds` in txflow ourselves is separate work.
+- **Tokens.** Synthetic. Following txflow's rule, `change` absorbs leftover tokens, so some change outputs carry extra asset entries; where token inputs fall short, the planner mints beyond `n_mint_entries`. Both are counted and reported.
+
+### D14 — Every plan ends with a clean-up phase
+
+**Decision (Brian).** After the workload, the plan includes clean-up transactions (label `cleanup`) that spend every output the workload left unspent, so no tADA stays locked in live UTxOs. They run after the last workload transaction plus a settling delay, in levels of batched consolidation, until one output remains at the run wallet. In phase 1 every leftover is a key-locked output. From phase 3 on, clean-up must also spend script-locked outputs (always-succeeds validators, so spendable) and reference-script and datum outputs created in setup.
+
 ### D12 — Shape table schema version 2 (20 columns)
 
 **Decision (Brian: "slightly simplify our current schema and data" to conform to txflow; column choices proposed by 🤖).** Drop `n_required_signers`, `n_withdrawals`, and `plutus_versions`; restore `n_outputs_script_address`. All 20 columns map to txflow graph-IR constructs.
