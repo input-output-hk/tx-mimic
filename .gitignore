@@ -36,3 +36,6 @@ analysis/data/
 musashi.socket
 /keys/
 *.address
+
+# Musashi run artifacts (plans, manifests, contexts, submission logs); summarized in the journal.
+/runs/
