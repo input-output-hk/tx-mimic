@@ -43,6 +43,7 @@ data Inputs = Inputs
     , iInlineDatums :: Bool
     , iNoPadding :: Bool
     , iNoAssets :: Bool
+    , iNoCleanup :: Bool
     }
 
 data PlanOpts = PlanOpts
@@ -87,6 +88,7 @@ inputs =
         <*> switch (long "inline-datums" <> help "emit inline datums (not yet accepted by txflow's IR)")
         <*> switch (long "no-padding" <> help "leave every transaction at its natural size (to calibrate the size estimate)")
         <*> switch (long "no-assets" <> help "ADA-only transactions (phase 1)")
+        <*> switch (long "no-cleanup" <> help "omit the clean-up phase: leave leftovers (and their tokens) at the run address")
 
 planOpts :: Parser PlanOpts
 planOpts =
@@ -130,7 +132,7 @@ buildPlan i = do
     let (gRows, gTimes) = split (mkGen (iSeed i))
         (rows, _) = sampleRows table (iCount i) gRows
         (times, _) = arrivalTimes timing (iStartHourUtc i) (iDurationMs i) (iCount i) gTimes
-        cfg = defaultPlanConfig{pcLagMs = iLagMs i, pcMaxDepth = iMaxDepth i, pcInlineDatums = iInlineDatums i, pcPadding = not (iNoPadding i), pcAssets = not (iNoAssets i)}
+        cfg = defaultPlanConfig{pcLagMs = iLagMs i, pcMaxDepth = iMaxDepth i, pcInlineDatums = iInlineDatums i, pcPadding = not (iNoPadding i), pcAssets = not (iNoAssets i), pcCleanup = not (iNoCleanup i)}
     pure (table, timing, planWorkload cfg (iDurationMs i) (zip times rows))
 
 -- | Fidelity report for a plan; simulations use a stream independent of the plan's.
@@ -169,7 +171,9 @@ runPlan o = do
             <> show (psInputsFromSources s)
             <> " funding sources, "
             <> show (psCleanupTxs s)
-            <> " clean-up txs; fidelity "
+            <> " clean-up txs; funding wallet needs at most "
+            <> show ((psFundingRequired s + 999999) `div` 1000000)
+            <> " tADA; fidelity "
             <> (if passes then "pass" else "FAIL")
             <> "; report "
             <> reportPath

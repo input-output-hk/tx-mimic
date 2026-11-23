@@ -213,6 +213,15 @@ main = hspec $ do
             map gradeOf ["n_inputs", "n_outputs", "metadata_bytes", "has_validity_start"] `shouldBe` replicate 4 [Exact]
             gradeOf "n_script_inputs" `shouldBe` [NotRealized]
 
+    describe "Clean-up option" $
+        it "--no-cleanup omits clean-up but leaves the workload unchanged" $ do
+            let rows = [defaultRow{srInputs = 2, srOutputs = 3, srSizeBytes = 900}]
+                with = planFrom rows 200 600000 defaultPlanConfig{pcLagMs = 5000} 4
+                without = planFrom rows 200 600000 defaultPlanConfig{pcLagMs = 5000, pcCleanup = False} 4
+            null (planCleanup without) `shouldBe` True
+            not (null (planCleanup with)) `shouldBe` True
+            planTxs without `shouldBe` planTxs with
+
     describe "Txflow rendering" $
         it "emits one schedule release per transaction" $ do
             let cfg = defaultPlanConfig{pcLagMs = 1000}

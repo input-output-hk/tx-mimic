@@ -24,7 +24,7 @@ cabal run txgen -- plan \
 
 This writes:
 - `run.yaml`: a txflow experiment spec (`version: 0`) with explicit funding `sources`, workload transactions (`t…`, label `workload`), clean-up transactions (`c…`, label `cleanup`, D14) that consolidate every leftover output, and one schedule release per transaction;
-- `run.report.yaml`: funding and clean-up overhead, chain depth, workload means against the shape table, the share of transactions using features phase 1 does not yet realize, and the arrival-rate scale and burstiness.
+- `run.report.yaml`: the funding the wallet must offer (`funding_required_lovelace`, an upper bound including txflow's funding-fee reserve; also printed on stderr), funding and clean-up overhead, chain depth, workload means against the shape table, the share of transactions using features phase 1 does not yet realize, and the arrival-rate scale and burstiness.
 
 Options (`txgen plan --help`):
 - `--lag` (default 60s): minimum age of an output before it is reused.
@@ -34,7 +34,7 @@ Options (`txgen plan --help`):
 
 Durations are written like `3600`, `90m`, `1h` or `500ms`.
 
-`--no-assets` gives ADA-only (phase-1) transactions; `--no-padding` leaves every transaction at its natural size (for calibrating the size estimate). `--inline-datums` emits inline datums, which txflow's IR does not accept yet (design-history D16); it is off by default.
+`--no-cleanup` omits the clean-up phase (D14, D21): leftovers and their tokens stay at the run address and no recovery step is needed, for networks that will be respun anyway. `--no-assets` gives ADA-only (phase-1) transactions; `--no-padding` leaves every transaction at its natural size (for calibrating the size estimate). `--inline-datums` emits inline datums, which txflow's IR does not accept yet (design-history D16); it is off by default.
 
 Validate a plan against txflow offline (`txflow check`, then `materialise` against txflow's public dummy context; nothing is submitted):
 

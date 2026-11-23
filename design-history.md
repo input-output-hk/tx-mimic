@@ -6,6 +6,13 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-11-23
 
+### D21 — Optional clean-up; 1-hour batches as the deployment pattern; funding raised
+
+**Decisions (Brian).**
+- **`txgen plan --no-cleanup`** omits the clean-up phase (D14 stays the default). Leftover outputs, with their tokens, stay at the run address, and the run-key recovery step is unnecessary. Rationale: Musashi will be respun from genesis next week, so conserving or recycling tADA may be pointless.
+- **Deployment pattern:** repeated 1-hour batches. Longer runs (txflow schedule cap patched to 30 days, D16) stay supported.
+- **Funding:** Brian will raise the run wallet to 200,000 tADA later on 2026-11-23. The current 49,995 tADA suffices for smoke tests. This addresses the D20 funding question for 1-hour batches (10,000 transactions over 1 hour lock about 12,700 tADA) without changing the planner.
+
 ### D20 — Phase 2: synthetic native assets, setup minting, clean-up burning
 
 **Decision (🤖, while Brian was away; for his review).** Implemented in [src/Leios/TxGen/Plan.hs](src/Leios/TxGen/Plan.hs) and [src/Leios/TxGen/Txflow.hs](src/Leios/TxGen/Txflow.hs). Native assets are on by default; `--no-assets` gives phase-1 plans, identical to before.

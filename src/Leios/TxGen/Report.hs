@@ -39,6 +39,7 @@ renderReport timing durMs plan =
         , kv 2 "funding_sources" (intDec (psInputsFromSources s))
         , kv 2 "inputs_from_sources_pct" (dbl (100 * ratio (psInputsFromSources s) (psInputs s)))
         , kv 2 "funding_lovelace" (int64Dec (psSourceLovelace s))
+        , kv 2 "funding_required_lovelace" (int64Dec (psFundingRequired s) <> "  # upper bound the funding wallet must offer (sources + txflow's funding fee reserve + change)")
         , kv 2 "chain_depth_median" (intDec (psDepthMedian s))
         , kv 2 "chain_depth_max" (intDec (psDepthMax s))
         , kv 2 "leftover_outputs" (intDec (psLeftover s))

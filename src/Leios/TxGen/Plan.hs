@@ -119,6 +119,10 @@ data PlanConfig = PlanConfig
     {- ^ asset entries per output, at most: keeps an output's value under the
     network's @maxValueSize@ (5000 bytes on Musashi)
     -}
+    , pcCleanup :: !Bool
+    {- ^ end with the clean-up phase (D14); off leaves leftovers, tokens
+    included, at the run address (D21: Musashi is respun, so recovery may be moot)
+    -}
     , pcPadding :: !Bool
     -- ^ pad to mainnet sizes (off only to calibrate 'naturalSizeEstimate')
     , pcSetupLeadMs :: !Int64
@@ -151,6 +155,7 @@ defaultPlanConfig =
         , pcPolicies = 16
         , pcMintQuantity = 1000000000000
         , pcMaxEntriesPerOutput = 200
+        , pcCleanup = True
         , pcPadding = True
         , pcSetupLeadMs = 120000
         }
@@ -258,6 +263,12 @@ data PlanStats = PlanStats
     , psInputs :: !Int
     , psInputsFromSources :: !Int
     , psSourceLovelace :: !Int64
+    , psFundingRequired :: !Int64
+    {- ^ upper bound on the lovelace the funding wallet must offer: the sources,
+    plus txflow's reserve of one maximum-size fee per funding transaction (at most
+    200 sources each), plus 2 tADA for the minimum-ADA change (txflow
+    specs/data-model.md § Chain context)
+    -}
     , psDepthMedian :: !Int
     , psDepthMax :: !Int
     , psLeftover :: !Int
@@ -499,7 +510,9 @@ planWorkload cfg durMs arrivals =
             ++ [r | s <- preSetups, j <- [0, 1], let r = SetupOutput (psuIndex s) j, not (Map.member r consumer)]
     lastTime = if null pres then 0 else preTime (last pres)
     step = max (pcLagMs cfg) (pcCleanupDelayMs cfg)
-    cleanups = cleanupLevels cfg tokensOf step (lead + max durMs lastTime + step) leftovers
+    cleanups
+        | pcCleanup cfg = cleanupLevels cfg tokensOf step (lead + max durMs lastTime + step) leftovers
+        | otherwise = []
     policiesUsed =
         Map.keys . Map.fromList $
             [ (assetPolicy (pcPolicies cfg) (hAsset h), ())
@@ -512,6 +525,10 @@ planWorkload cfg durMs arrivals =
             , psInputs = sum (map (length . preInputs) pres)
             , psInputsFromSources = nSources
             , psSourceLovelace = sum sourceValues
+            , psFundingRequired =
+                sum sourceValues
+                    + fromIntegral ((nSources + 199) `div` 200) * pcFeeUpperBound cfg
+                    + 2000000
             , psDepthMedian = if null depths then 0 else depths !! (length depths `div` 2)
             , psDepthMax = if null depths then 0 else last depths
             , psLeftover = length leftovers
