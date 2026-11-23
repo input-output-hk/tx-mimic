@@ -5,17 +5,36 @@
 # Usage (from the repository root, with the forwarded socket in place):
 #   bash scripts/submit-manifest.sh PLAN.yaml MANIFEST.json LOG_DIR
 #
-# 1. Submits the funding transactions (manifest kind `funding`) in order and
-#    waits until each one's first output is on chain.
+# 0. Writes every transaction's `Tx DijkstraEra` text envelope to LOG_DIR/tx/
+#    in one pass over the manifest.
+# 1. Submits the funding transactions (manifest kind `funding`) back to back
+#    (each spends the previous one's change, which the mempool already holds),
+#    then waits until the last one's first output is on chain.
 # 2. Waits until the node's tip reaches the manifest's `slots.start` (validity
 #    windows count from it), then takes that moment as time 0.
 # 3. Submits every scheduled transaction at time 0 plus its `at` offset (from the
-#    plan's schedule), as a `Tx DijkstraEra` text envelope via
-#    `cardano-cli dijkstra transaction submit`.
+#    plan's schedule) via `cardano-cli dijkstra transaction submit`, each in the
+#    background, at most CONCURRENCY (default 128, counting transactions that
+#    are waiting to retry) at once: one call through the
+#    forwarded socket takes about 0.5 s, more than the gap between arrivals in a
+#    burst. Concurrent submissions can reach the node out of order, which is
+#    safe for txgen plans: a child is scheduled at least the plan's lag (60 s by
+#    default) after its parent.
 #
-# Each submission is logged to LOG_DIR/submissions.tsv (name, tx id, scheduled
-# and actual offset in ms, result). A rejected transaction is logged and the run
-# continues; its descendants will then be rejected too. Nothing is retried.
+# Retries. A transaction rejected because inputs are missing (BadInputsUTxO, or
+# AllInputsAreSpent when all of them are) is resubmitted every RETRY_EVERY_S
+# seconds (default 10) for up to RETRY_FOR_S seconds (default 900). Musashi
+# accepts a transaction and later takes it out of the mempool well before its
+# outputs are spendable at the tip (67 to 169 s seen, 2026-11-23); every
+# accepted transaction was eventually included, so a child of an accepted
+# parent only has to wait. If AllInputsAreSpent persists, the transaction may
+# itself be on chain already, which is checked. Any other rejection is final.
+#
+# Each transaction gets one line in LOG_DIR/submissions.tsv (lines appended
+# atomically, so not in order): name, tx id, scheduled offset, first attempt,
+# last attempt (ms from time 0), attempts, and the result (`ok`,
+# `ok-on-chain` or `error: …`). A transaction rejected for good is logged and
+# the run continues; its descendants will then be rejected too.
 #
 # This spends tADA from the run key: AGENTS.md § Confidentiality sets who may
 # approve a run.
@@ -38,44 +57,77 @@ export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.
 [[ -S "$CARDANO_NODE_SOCKET_PATH" ]] || { echo "no node socket at $CARDANO_NODE_SOCKET_PATH" >&2; exit 1; }
 [[ "$(jq -r .network_magic "$MANIFEST")" == "$MAGIC" ]] || { echo "manifest is not for magic $MAGIC" >&2; exit 1; }
 
+CONCURRENCY="${CONCURRENCY:-128}"
+RETRY_EVERY_S="${RETRY_EVERY_S:-10}"
+RETRY_FOR_S="${RETRY_FOR_S:-900}"
 mkdir -p "$LOG_DIR/tx"
 LOG="$LOG_DIR/submissions.tsv"
-printf 'name\ttx_id\tscheduled_ms\tactual_ms\tresult\n' > "$LOG"
+printf 'name\ttx_id\tscheduled_ms\tfirst_ms\tlast_ms\tattempts\tresult\n' > "$LOG"
+
+# 0. Envelopes and tx ids, in one pass.
+jq -r '.txs[] | "\(.name)\t\(.tx_id)\t\(.cbor_hex)"' "$MANIFEST" |
+  while IFS=$'\t' read -r name txid cbor; do
+    printf '{"type": "Tx DijkstraEra", "description": "%s", "cborHex": "%s"}\n' "$name" "$cbor" > "$LOG_DIR/tx/${name//\//_}.json"
+    printf '%s\t%s\n' "$name" "$txid"
+  done > "$LOG_DIR/txids.tsv"
+declare -A TXID
+while IFS=$'\t' read -r name txid; do TXID[$name]="$txid"; done < "$LOG_DIR/txids.tsv"
+echo "wrote ${#TXID[@]} envelopes" >&2
 
 cli() { cardano-cli dijkstra "$@" --testnet-magic "$MAGIC"; }
 now_ms() { date +%s%3N; }
 tip_slot() { cli query tip | jq -r .slot; }
 
 # submit NAME SCHEDULED_MS ACTUAL_MS: envelope from the manifest, submit, log.
+# submit NAME SCHEDULED_MS: submit (retrying while inputs are missing), then log.
+# Offsets are from T0 (0 before the schedule starts).
 submit() {
-  local name="$1" sched="$2" actual="$3" file txid out
+  local name="$1" sched="$2" file txid out first last tries=0 result deadline
   file="$LOG_DIR/tx/${name//\//_}.json"
-  jq --arg n "$name" '.txs[] | select(.name == $n) | {type: "Tx DijkstraEra", description: $n, cborHex: .cbor_hex}' "$MANIFEST" > "$file"
-  txid="$(jq -r --arg n "$name" '.txs[] | select(.name == $n) | .tx_id' "$MANIFEST")"
-  if out="$(cli transaction submit --tx-file "$file" 2>&1)"; then
-    printf '%s\t%s\t%s\t%s\tok\n' "$name" "$txid" "$sched" "$actual" >> "$LOG"
-  else
-    printf '%s\t%s\t%s\t%s\terror: %s\n' "$name" "$txid" "$sched" "$actual" "$(tr '\n\t' '  ' <<<"$out" | cut -c1-400)" >> "$LOG"
-    echo "rejected $name: $(head -c 300 <<<"$out")" >&2
-  fi
+  txid="${TXID[$name]}"
+  first="$(( $(now_ms) - T0 ))"
+  deadline="$(( $(now_ms) + RETRY_FOR_S * 1000 ))"
+  while :; do
+    tries=$((tries + 1))
+    last="$(( $(now_ms) - T0 ))"
+    if out="$(cli transaction submit --tx-file "$file" 2>&1)"; then
+      result=ok
+      break
+    fi
+    if [[ "$out" == *AllInputsAreSpent* ]] && [[ "$(cli query utxo --tx-in "$txid#0" --output-json 2>/dev/null | jq 'length')" == 1 ]]; then
+      result="ok-on-chain"
+      break
+    fi
+    if [[ "$out" == *BadInputsUTxO* || "$out" == *AllInputsAreSpent* ]] && (( $(now_ms) + RETRY_EVERY_S * 1000 < deadline )); then
+      sleep "$RETRY_EVERY_S"
+      continue
+    fi
+    result="error: $(tr '\n\t' '  ' <<<"$out" | cut -c1-400)"
+    echo "rejected $name after $tries attempts: $(head -c 300 <<<"$out")" >&2
+    break
+  done
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$txid" "$sched" "$first" "$last" "$tries" "$result" >> "$LOG"
 }
 
-# 1. Funding.
+# 1. Funding, back to back; stop at the first rejection.
 mapfile -t FUNDING < <(jq -r '.txs[] | select(.kind == "funding") | .name' "$MANIFEST")
+T0="$(now_ms)"
 for name in "${FUNDING[@]}"; do
-  submit "$name" 0 0
-  txid="$(jq -r --arg n "$name" '.txs[] | select(.name == $n) | .tx_id' "$MANIFEST")"
-  echo "funding $name ($txid) submitted; waiting for it on chain ..." >&2
-  for _ in $(seq 1 120); do
-    if [[ "$(cli query utxo --tx-in "$txid#0" --output-json | jq 'length')" -gt 0 ]]; then
-      echo "funding $name on chain" >&2
-      continue 2
+  RETRY_FOR_S=0 submit "$name" 0
+  tail -n 1 "$LOG" | grep -q $'\tok$' || { echo "funding $name rejected; stopping" >&2; exit 1; }
+done
+if (( ${#FUNDING[@]} > 0 )); then
+  last="${TXID[${FUNDING[-1]}]}"
+  echo "${#FUNDING[@]} funding txs submitted; waiting for $last on chain ..." >&2
+  for _ in $(seq 1 240); do
+    if [[ "$(cli query utxo --tx-in "$last#0" --output-json | jq 'length')" -gt 0 ]]; then
+      echo "funding on chain" >&2
+      break
     fi
     sleep 5
   done
-  echo "funding $name not on chain after 10 minutes; stopping" >&2
-  exit 1
-done
+  [[ "$(cli query utxo --tx-in "$last#0" --output-json | jq 'length')" -gt 0 ]] || { echo "funding not on chain after 20 minutes; stopping" >&2; exit 1; }
+fi
 
 # 2. Time 0 at slots.start.
 START_SLOT="$(jq -r '.slots.start // empty' "$MANIFEST")"
@@ -92,9 +144,12 @@ yq -o=json '.schedule.releases' "$PLAN" |
 while IFS=$'\t' read -r at name; do
   wait_ms=$(( T0 + at - $(now_ms) ))
   if (( wait_ms > 0 )); then sleep "$(printf '%d.%03d' $((wait_ms / 1000)) $((wait_ms % 1000)))"; fi
-  submit "$name" "$at" "$(( $(now_ms) - T0 ))"
+  while (( $(jobs -rp | wc -l) >= CONCURRENCY )); do wait -n || true; done
+  submit "$name" "$at" &
 done < "$LOG_DIR/releases.tsv"
+wait
 
-ok=$(awk -F'\t' 'NR > 1 && $5 == "ok"' "$LOG" | wc -l)
-bad=$(awk -F'\t' 'NR > 1 && $5 != "ok"' "$LOG" | wc -l)
-echo "done: $ok submitted, $bad rejected; log $LOG" >&2
+ok=$(awk -F'\t' 'NR > 1 && $7 ~ /^ok/' "$LOG" | wc -l)
+bad=$(awk -F'\t' 'NR > 1 && $7 !~ /^ok/' "$LOG" | wc -l)
+retried=$(awk -F'\t' 'NR > 1 && $6 > 1' "$LOG" | wc -l)
+echo "done: $ok accepted ($retried after retries), $bad rejected for good; log $LOG. The log is what the local node said; inclusion on chain is the outcome." >&2
