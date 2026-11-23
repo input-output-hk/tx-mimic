@@ -41,7 +41,37 @@
         # cardano-cli-11.7.0.0, which depends on cardano-api ^>=11.12.
         # Keep the compiler and haskell-language-server on the same package set;
         # bump both together.
-        hsPkgs = pkgs.haskell.packages.ghc9124;
+        #
+        # WORKAROUND (2026-11-23): ghcide 2.13.0.0 fails to build on nixpkgs
+        # 26.05's GHC 9.12.4 with a compiler panic (pprPanic from
+        # GHC/Core/Subst.hs:196; the dropped binders are implicit-parameter
+        # dictionaries, $dIP_*). The panic occurs while compiling *profiling*
+        # objects (.p_o); the vanilla pass had already finished. It resembles
+        # GHC #26451 ("shadowing bug in implicit parameters"), which the 9.12.4
+        # release notes list as fixed, so this may be a variant that fix missed.
+        # No upstream nixpkgs or HLS fix was found. Remedy: build ghcide without
+        # profiling libraries; HLS does not need them.
+        # Wrong turn, by name: disabling profiling on ghcide ALONE builds ghcide
+        # but then breaks every package built on top of it. hls-test-utils
+        # failed with "Perhaps you haven't installed the profiling libraries for
+        # package ghcide-2.13.0.0" (second host build, 2026-11-23). So profiling
+        # is disabled for ghcide and for each of its reverse dependencies in
+        # HLS's closure, listed in `noProfiling`. If a new "profiling libraries
+        # for package ghcide" error names another package, add it there.
+        # Validate: `haskell-language-server-wrapper --version` in the shell.
+        # Fallback if this still fails: drop haskell-language-server from
+        # `packages` below and record that omission here.
+        # Remove the override when nixpkgs moves past GHC 9.12.4 or ghcide 2.13.
+        noProfiling = [
+          "ghcide"
+          "hls-test-utils" # depends on ghcide; used by HLS's test suite
+          "haskell-language-server" # depends on ghcide
+        ];
+        hsPkgs = pkgs.haskell.packages.ghc9124.override {
+          overrides = _hself: hsuper:
+            lib.genAttrs noProfiling
+              (name: pkgs.haskell.lib.compose.disableLibraryProfiling hsuper.${name});
+        };
 
         # Prebuilt, statically linked cardano-node and cardano-cli from the
         # cardano-node GitHub release, rather than a cardano-node flake input:
