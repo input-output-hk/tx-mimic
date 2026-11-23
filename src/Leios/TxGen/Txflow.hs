@@ -5,9 +5,10 @@ graph-IR syntax and semantics (specs/data-model.md, format @version: 0@), with
 explicit @sources@, @txs@ and a per-transaction @schedule@. txflow's own limits
 (one-hour offsets, 8 KB metadata, …) are deliberately not enforced here.
 
-Names: sources @sNNNNNN@, workload transactions @tNNNNNN@, clean-up
-transactions @cNNNNNN@ (zero-padded to a common width). Labels: @workload@ and
-@cleanup@. Every output goes to the single run wallet.
+Names: sources @sNNNNNN@, setup (minting) transactions @uNNNNNN@, pool
+transactions @rNNNNNN@, workload transactions @tNNNNNN@, clean-up transactions
+@cNNNNNN@ (zero-padded to a common width). Labels: @setup@ (minting and pool),
+@workload@ and @cleanup@. Every output goes to the single run wallet.
 -}
 module Leios.TxGen.Txflow (
     RenderConfig (..),
@@ -53,10 +54,12 @@ renderSpec rc plan =
         , foldMap source (zip [0 ..] (planSources plan))
         , "txs:\n"
         , foldMap setupTx (planSetup plan)
+        , foldMap poolTx (planPool plan)
         , foldMap workloadTx (planTxs plan)
         , foldMap cleanupTx (planCleanup plan)
         , "schedule:\n  releases:\n"
         , foldMap (\s -> release (setupName (stIndex s)) 0) (planSetup plan)
+        , foldMap (\p -> release (poolName (poIndex p)) 0) (planPool plan)
         , foldMap (\t -> release (txName (ptIndex t)) (planSetupLeadMs plan + ptTimeMs t)) (planTxs plan)
         , foldMap (\c -> release (cleanupName (ctIndex c)) (ctTimeMs c)) (planCleanup plan)
         ]
@@ -67,6 +70,7 @@ renderSpec rc plan =
             [ 6
             , digits (length (planSources plan))
             , digits (length (planSetup plan))
+            , digits (length (planPool plan))
             , digits (length (planTxs plan))
             , digits (length (planCleanup plan))
             ]
@@ -76,10 +80,12 @@ renderSpec rc plan =
     txName = padded 't'
     cleanupName = padded 'c'
     setupName = padded 'u'
+    poolName = padded 'r'
     refName (Source s) = sourceName s
     refName (Output i j) = txName i <> "." <> intDec j
     refName (SetupOutput i j) = setupName i <> "." <> intDec j
     refName (CleanupOutput c) = cleanupName c <> ".0"
+    refName (PoolOutput p j) = poolName p <> "." <> intDec j
     list xs = "[" <> mconcat (intersperse ", " xs) <> "]"
     source (s, v) = "  " <> sourceName s <> ": { owner: " <> wallet <> ", lovelace: " <> int64Dec v <> " }\n"
     policy p = "  " <> policyName p <> ": { after_slot: " <> intDec p <> " }\n"
@@ -107,6 +113,17 @@ renderSpec rc plan =
             <> wallet
             <> ", lovelace: change }], labels: [setup] }\n"
 
+    poolTx p =
+        "  "
+            <> poolName (poIndex p)
+            <> ": { inputs: ["
+            <> refName (poInput p)
+            <> "], outputs: ["
+            <> mconcat (map (\o -> "{ to: " <> wallet <> ", lovelace: min" <> maybe "" (\b -> ", reference_script: { bytes: " <> int64Dec b <> " }") o <> " }, ") (poOutputs p))
+            <> "{ to: "
+            <> wallet
+            <> ", lovelace: change }], labels: [setup] }\n"
+
     workloadTx t =
         let row = ptRow t
             nInline = ptInlineDatums t
@@ -116,16 +133,22 @@ renderSpec rc plan =
                     ", metadata: { " <> intDec metadataLabel <> ": " <> list (map quotedB (metadataItems (ptMetadataBytes t))) <> " }"
                 | otherwise = ""
             validity = if srHasValidityStart row > 0 then ", validity: { from: 0 }" else ""
+            refs = map fst (ptRefScripts t) ++ ptDatumRefs t
+            cost = case ptCost t of
+                Just c -> ", cost: { cpu: " <> int64Dec (costSteps c) <> ", mem: " <> int64Dec (costMem c) <> " }"
+                Nothing -> ""
          in "  "
                 <> txName (ptIndex t)
                 <> ": { inputs: "
                 <> list (map refName (ptInputs t))
+                <> (if null refs then "" else ", reference_inputs: " <> list (map refName refs))
                 <> ", outputs: "
                 <> list outs
                 <> mintField (ptMint t)
                 <> ", labels: [workload]"
                 <> meta
                 <> validity
+                <> cost
                 <> " }\n"
 
     output :: Maybe Int64 -> Int -> Int -> OutValue -> [Holding] -> Builder

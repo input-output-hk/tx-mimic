@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Validate a txgen plan against txflow offline: `txflow check`, then `txflow
 # materialise` against txflow's public dummy chain context (a well-known key
-# that controls no funds, and a fake UTxO), then compare the built sizes with
+# that controls no funds, and a fake UTxO) with Musashi's protocol parameters
+# (data/musashi-pparams.json, or PPARAMS=FILE), then compare the built sizes with
 # the plan's padding targets. Nothing is submitted; the built transactions are
 # valid in shape only.
 #
@@ -37,9 +38,18 @@ if [[ ! -x "$TXFLOW" ]]; then
 fi
 mkdir -p "$OUT_DIR"
 
-# The demo context with one fake UTxO of 10^9 ADA, enough for any plan's sources.
-sed 's/lovelace: 1000000000$/lovelace: 1000000000000000/' "$TXFLOW_DIR/examples/demo-context.yaml" > "$CTX"
+# The demo context with one fake UTxO of 10^9 ADA, enough for any plan's
+# sources, and Musashi's protocol parameters (PPARAMS; default the committed
+# snapshot), which script costs need: cost models, execution prices and limits.
+PPARAMS="${PPARAMS:-$REPO_ROOT/data/musashi-pparams.json}"
+PPARAMS="$(cd "$(dirname "$PPARAMS")" && pwd)/$(basename "$PPARAMS")"
+[[ -r "$PPARAMS" ]] || { echo "cannot read protocol parameters $PPARAMS" >&2; exit 1; }
+sed -e 's/lovelace: 1000000000$/lovelace: 1000000000000000/' \
+    -e '/^pparams:$/,/^funding:$/{/^funding:$/!d}' \
+    -e "s|^funding:$|pparams_file: $PPARAMS\nfunding:|" \
+    "$TXFLOW_DIR/examples/demo-context.yaml" > "$CTX"
 grep -q 'lovelace: 1000000000000000$' "$CTX" || { echo "could not enlarge the demo context's funding UTxO" >&2; exit 1; }
+grep -q '^pparams_file: ' "$CTX" || { echo "could not point the demo context at $PPARAMS" >&2; exit 1; }
 
 echo "== txflow check" >&2
 "$TXFLOW" check "$PLAN"

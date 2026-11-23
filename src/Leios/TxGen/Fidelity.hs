@@ -79,7 +79,12 @@ data FidelityConfig = FidelityConfig
 defaultFidelityConfig :: FidelityConfig
 defaultFidelityConfig = FidelityConfig 1.628 0.10 0.05 0.10 39 1000 0.10
 
-data Grade = Exact | Approximate | Off | NotRealized
+{- | 'Limited': a column realized only as far as txflow allows (one burner run
+per transaction, so @n_script_inputs@ is 0 or 1), whose KS would be 'Off'. It
+is reported but does not fail the check, and it is left out of the
+correlations.
+-}
+data Grade = Exact | Approximate | Off | Limited | NotRealized
     deriving (Eq, Show)
 
 data ColumnResult = ColumnResult
@@ -220,6 +225,8 @@ data Column = Column
     -- ^ values are compared in bins of this width (1 = exact values)
     , colTable :: ShapeRow -> Int64
     , colRealized :: Maybe (PlannedTx -> Int64)
+    , colLimited :: Bool
+    -- ^ txflow cannot realize it fully ('Limited')
     }
 
 {- | Assess a plan. @built@ maps workload transaction indices to what txflow
@@ -251,6 +258,10 @@ assessFidelity cfg table timing startHour durMs gen built plan =
     m = length rows
     bound = fcKsCoefficient cfg * sqrt (fromIntegral (n + m) / fromIntegral (max 1 (n * m)))
     datumsRealized = any ((> 0) . ptInlineDatums) txs
+    -- phase 3: realized when the plan carries any script run or reference input
+    scriptsRealized = any (\t -> isJust (ptCost t) || not (null (ptRefScripts t)) || not (null (ptDatumRefs t))) txs
+    scriptsCol f = if scriptsRealized then Just f else Nothing
+    costField f t = maybe 0 f (ptCost t)
     -- phase 2: assets are realized when the plan carries any (off with pcAssets = False)
     assetsRealized = any (\t -> not (all null (ptTokens t)) || not (null (ptMint t))) txs
     assetsCol f = if assetsRealized then Just f else Nothing
@@ -262,27 +273,30 @@ assessFidelity cfg table timing startHour durMs gen built plan =
              in case ptPadBytes t of
                     Just p -> p + pcPadOvershootMeanBytes cfg' - pcAttributionBytes cfg'
                     Nothing ->
-                        naturalSizeEstimate (planPolicyCount plan) (ptInlineDatums t > 0) (ptMetadataBytes t) (ptTokens t) (ptMint t) (ptRow t)
+                        ptNaturalSize t
                             - (if ptMetadataBytes t > 0 then pcAttributionBytes cfg' else pcAttributionAuxOnlyBytes cfg')
+    column name res fromRow realized = Column name res fromRow realized False
     columns =
         [ -- graded at txflow's padding granularity: it pads in 64-byte metadata chunks (D18)
-          Column "size_bytes" 64 srSizeBytes (Just realizedSize)
-        , Column "n_inputs" 1 srInputs (Just (fromIntegral . length . ptInputs))
-        , Column "n_outputs" 1 srOutputs (Just (fromIntegral . length . ptOutputs))
-        , Column "metadata_bytes" 1 srMetadataBytes (Just ptMetadataBytes)
-        , Column "has_validity_start" 1 srHasValidityStart (Just (srHasValidityStart . ptRow))
-        , Column "n_outputs_inline_datum" 1 srOutputsInlineDatum (if datumsRealized then Just (fromIntegral . ptInlineDatums) else Nothing)
-        , Column "n_outputs_with_assets" 1 srOutputsWithAssets (assetsCol (fromIntegral . length . filter (not . null) . ptTokens))
-        , Column "n_asset_entries" 1 srAssetEntries (assetsCol (fromIntegral . length . concat . ptTokens))
-        , Column "n_mint_entries" 1 srMintEntries (assetsCol (fromIntegral . length . ptMint))
-        , Column "n_outputs_script_address" 1 srOutputsScriptAddress Nothing
-        , Column "n_script_inputs" 1 srScriptInputs Nothing
-        , Column "exunits_mem" 1 srExunitsMem Nothing
-        , Column "exunits_steps" 1 srExunitsSteps Nothing
-        , Column "n_ref_scripts" 1 srRefScripts Nothing
-        , Column "ref_script_bytes" 1 srRefScriptBytes Nothing
-        , Column "n_reference_inputs_datum_only" 1 srRefInputsDatumOnly Nothing
-        , Column "witness_script_bytes" 1 srWitnessScriptBytes Nothing
+          column "size_bytes" 64 srSizeBytes (Just realizedSize)
+        , -- txflow's burner fuel is an input too
+          column "n_inputs" 1 srInputs (Just (\t -> fromIntegral (length (ptInputs t)) + maybe 0 (const 1) (ptCost t)))
+        , column "n_outputs" 1 srOutputs (Just (fromIntegral . length . ptOutputs))
+        , column "metadata_bytes" 1 srMetadataBytes (Just ptMetadataBytes)
+        , column "has_validity_start" 1 srHasValidityStart (Just (srHasValidityStart . ptRow))
+        , column "n_outputs_inline_datum" 1 srOutputsInlineDatum (if datumsRealized then Just (fromIntegral . ptInlineDatums) else Nothing)
+        , column "n_outputs_with_assets" 1 srOutputsWithAssets (assetsCol (fromIntegral . length . filter (not . null) . ptTokens))
+        , column "n_asset_entries" 1 srAssetEntries (assetsCol (fromIntegral . length . concat . ptTokens))
+        , column "n_mint_entries" 1 srMintEntries (assetsCol (fromIntegral . length . ptMint))
+        , column "n_outputs_script_address" 1 srOutputsScriptAddress Nothing
+        , (column "n_script_inputs" 1 srScriptInputs (scriptsCol (maybe 0 (const 1) . ptCost))){colLimited = True}
+        , column "exunits_mem" 1 srExunitsMem (scriptsCol (costField costMem))
+        , column "exunits_steps" 1 srExunitsSteps (scriptsCol (costField costSteps))
+        , column "n_ref_scripts" 1 srRefScripts (scriptsCol (fromIntegral . length . ptRefScripts))
+        , -- the planner hits the middle of each grid-wide bin (Leios.TxGen.Plan.refScriptSizes)
+          column "ref_script_bytes" (pcRefScriptGrid defaultPlanConfig) srRefScriptBytes (scriptsCol (sum . map snd . ptRefScripts))
+        , column "n_reference_inputs_datum_only" 1 srRefInputsDatumOnly (scriptsCol (fromIntegral . length . ptDatumRefs))
+        , column "witness_script_bytes" 1 srWitnessScriptBytes Nothing
         ]
     assessColumn c =
         let binned x = fromIntegral (x `div` colResolution c) :: Double
@@ -295,6 +309,7 @@ assessFidelity cfg table timing startHour durMs gen built plan =
                 | isNothing (colRealized c) = NotRealized
                 | ksR <= bound = Exact
                 | ksR <= fcApproxKs cfg = Approximate
+                | colLimited c = Limited
                 | otherwise = Off
          in ColumnResult
                 { crName = colName c
@@ -306,7 +321,7 @@ assessFidelity cfg table timing startHour durMs gen built plan =
                 , crResolution = colResolution c
                 , crRealizedMean = if n == 0 then 0 else fromIntegral (sum realizedRaw) / fromIntegral n
                 }
-    realizedCols = [(colName c, colTable c, f) | c <- columns, colName c /= "has_validity_start", Just f <- [colRealized c]]
+    realizedCols = [(colName c, colTable c, f) | c <- columns, colName c /= "has_validity_start", not (colLimited c), Just f <- [colRealized c]]
     correlations =
         [ CorrelationResult (na <> "~" <> nb) rt rr (gradeCorr (abs (rt - rr)))
         | (i, (na, ta, fa)) <- zip [0 :: Int ..] realizedCols
@@ -373,7 +388,8 @@ renderFidelity f =
         , "  verdict: " <> (if fidelityPasses f then "pass" else "fail") <> "\n"
         , "  # KS: largest gap between cumulative distributions (table vs sampled, table vs realized).\n"
         , "  # exact: within the 1% sampling-noise bound; approximate: KS <= 0.10; off: beyond.\n"
-        , "  # size_bytes is compared in 64-byte bins (txflow's padding granularity).\n"
+        , "  # size_bytes is compared in 64-byte bins (txflow's padding granularity), ref_script_bytes in 512-byte bins.\n"
+        , "  # limited: realized only as far as txflow allows (one burner run per tx); reported, not failing.\n"
         , "  columns:\n"
         , foldMap column (fColumns f)
         , "  correlations:  # Pearson of log(1+x), weighted table vs realized\n"
@@ -445,5 +461,6 @@ renderFidelity f =
     grade Exact = "exact"
     grade Approximate = "approximate"
     grade Off = "off"
+    grade Limited = "limited"
     grade NotRealized = "not_realized"
     dbl x = string7 (showFFloat (Just 4) (x :: Double) "")

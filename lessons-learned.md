@@ -6,6 +6,14 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ## 2026-11-23
 
+### When another solver re-solves your target, plan a fixed point
+
+txgen picks burner execution units that txflow's burner can reach, but txflow's `Calibration::solve` starts again from the requested units. Rounding a target down to a reachable point can admit a cheaper solution: one row's point needed 3 hashes, but at the rounded-down memory 2 hashes also fit, so txflow measured 14k fewer steps than planned (27 of 3,387 runs). Re-applying the planner's solver until the point no longer moves fixed it (0 of 3,387). Test idempotence (`burnerCost (burnerCost x) == burnerCost x`) and confirm against the builder's measured values (the manifest's `cost.measured`).
+
+### txflow's "the experiment needs N" is a first-iteration figure
+
+When offered funds fall short, `plan_funding` (`crates/txflow/src/materialise.rs`) reports the need computed with a fee reserve for *one* funding transaction. The converged requirement reserves one maximum fee per funding transaction (21 at 10k transactions), so the message understates it by about 17 tADA there. Verify a funding bound by materialising at the bound and just below it, not by comparing it with the error message.
+
 ### Validate at the largest scale you will run, not only at a convenient one
 
 Phase 2 passed every check at 2,000 and 10,000 transactions and then failed at 100,000 in two ways. (1) An average per-entry byte cost, fitted on small asset ids, undershot once asset names had six digits, and txflow rejected a padding target below the natural size. The fix computes entry bytes exactly. (2) Funding grew superlinearly (1,794 sources at 10,000 over 1 hour, 39,182 at 100,000 over 1 day): over a day, chains hit the depth cap and token outputs accumulate, effects too small to see in an hour. Run the full-scale plan through the real builder ([scripts/txflow-offline-check.sh](scripts/txflow-offline-check.sh)) before calling a phase done.

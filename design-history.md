@@ -6,6 +6,48 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-11-23
 
+### D22 — Phase 3: Plutus cost through txflow's burner, a reference-input pool, plain stand-ins for datum outputs
+
+**Context.** txflow at our pin (`5c0b0c2`, unchanged upstream on 2026-11-23) builds three of the constructs phase 3 needs: a per-transaction script `cost`, which it realizes as a run of its burner script; `reference_script: { bytes: N }` on outputs; and `reference_inputs`. It has no `datum` and no `validators`, and outputs can only go to wallets, not to script addresses.
+
+**Decisions (🤖, within D13 and D19; for Brian's review).**
+1. **Execution units go to txflow's burner** (D13's `cost` route). A row with execution units gets `cost: { cpu, mem }` in absolute units, placed where the burner can actually reach (`burnerCost` in [src/Leios/TxGen/Plan.hs](src/Leios/TxGen/Plan.hs)):
+   - Planning uses the burner's affine cost model, calibrated under Musashi's PlutusV3 cost model (base 7,576,215 steps and 38,164 memory units; hashing about 20,000 steps per unit; counting 239). A target is clamped to the burner's floor and to `maxTxExecutionUnits`, then rounded down to a reachable point. Steps are raised only below 239 steps per unit; memory only above about 20,000 steps per unit.
+   - The point is then re-solved until it no longer moves, so txflow's own solver lands on it. Result: 3,387 of 3,387 runs measured exactly as planned.
+   - txflow adds a burner-locked fuel input to each script transaction, so the plan gives the row one ordinary input fewer, keeping at least one. `n_inputs` stays exact except for script rows with one input (2.5% of transactions).
+2. **`n_script_inputs` is graded `limited`.** txflow runs one burner per transaction, so the realized value is 0 or 1, against a mainnet mean of 0.67. The new grade reports the KS distance but does not fail the check, and the column is left out of the correlations. This reaches beyond D18's rule that only unrealized columns are exempt. **Open for Brian:** keep the exemption, or treat multiple script inputs as a txflow patch to make.
+3. **Reference scripts come from a pool, read as reference inputs.** Pool transactions (`rNNNNNN`, label `setup`, released with the minting setup) create reference-script outputs. Each workload transaction reads its row's `n_ref_scripts` of them:
+   - Sizes: n − 1 multiples of 512 bytes plus one multiple of 512 plus 256 (`refScriptSizes`). The total therefore lands in the middle of the row's 512-byte bin, and `ref_script_bytes` is graded at 512-byte resolution.
+   - The pool holds one output per (size, copy) that some transaction reads, packed largest-first into transactions of at most 15,400 bytes. At 10k/1 h that is 29 transactions, 411 KB and about 1,800 tADA locked, which clean-up recovers.
+   - Mainnet counts scripts on spent inputs as well as reference inputs (both pay the reference-script fee). We realize all of them as reference inputs, so the fee basis matches but the spent/read split does not.
+   - Script identities and reuse remain unmodeled (D6).
+4. **Datum-only reference inputs read plain outputs.** One pool transaction makes as many plain outputs as the largest row needs (9 at 10k/1 h). The count and the reference-input lookup are realized; the datum bytes are not, because txflow has no datums. When txflow gains `datum`, these outputs get inline datums.
+5. **Not realized:**
+   - `n_outputs_script_address`, because txflow's `to:` is a wallet;
+   - `witness_script_bytes`: every script transaction carries the burner (≈204 bytes) and minting transactions carry their time-lock scripts, but mainnet's witness scripts are not matched;
+   - Plutus V1/V2 differences (D12).
+   Padding still brings sizes to mainnet's.
+6. **Fees and funding.**
+   - A workload transaction's fee bound adds 110% of the tiered reference-script fee (15 lovelace per byte, ×1.2 every 25,600 bytes).
+   - The funding bound adds txflow's fuel (874,930 lovelace plus the execution fee per script transaction) and its shared collateral.
+   - Clean-up spends pool outputs at most 150,000 reference-script bytes per transaction (`maxRefScriptSizePerTx` is 204,800).
+   - txflow's collateral output stays at the run address; the run-key recovery step sweeps it.
+7. **`--no-scripts`** turns phase 3 off. The plan is then byte-identical to phase 2.
+8. **Offline validation uses Musashi's protocol parameters.** [scripts/txflow-offline-check.sh](scripts/txflow-offline-check.sh) uses [data/musashi-pparams.json](data/musashi-pparams.json), a snapshot of `cardano-cli dijkstra query protocol-parameters` from 2026-11-23, by default. The demo context's inline parameters lack cost models and execution prices.
+
+**Alternatives considered.**
+- *Implement `always_succeeds` validators and datums in txflow* (D13's `--scripts=validators`). This would realize script addresses, several script inputs and datums, but it is a substantial patch, and the burner already matches the execution budget, which is the load that matters for Leios.
+- *One dedicated reference-script output per reading transaction.* At 10k/1 h this would lock about 14,000 tADA and add about 900 setup transactions at time 0, instead of 1,800 tADA and 29.
+- *A geometric size grid.* Rejected: it misses mainnet's point masses (for example, 22,263 bytes on 18% of reference-script transactions) by up to the grid ratio.
+
+**Validation (10k transactions, 1 h).**
+- `txflow materialise` builds every transaction, and all 7,660 padded transactions reach their target.
+- The fidelity check passes. With the manifest:
+  - exact: `exunits_mem` (KS 0.023), `exunits_steps` (0.014), `n_ref_scripts`, `ref_script_bytes` and `n_reference_inputs_datum_only`;
+  - approximate: `size_bytes` (KS 0.073);
+  - limited: `n_script_inputs` (0.205).
+- The funding bound (21,436 tADA) is 2.3 tADA above txflow's converged requirement.
+
 ### D21 — Optional clean-up; 1-hour batches as the deployment pattern; funding raised
 
 **Decisions (Brian).**

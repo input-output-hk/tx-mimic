@@ -2,7 +2,7 @@
 
 Plans Cardano transaction workloads that mimic mainnet, for load testing Leios testnets such as Musashi. It samples a transaction-shape table and a timing spec, both extracted from mainnet with cardano-db-sync, and writes a [txflow](https://github.com/input-output-hk/txflow) experiment spec. txflow then funds, builds, signs and submits it.
 
-Status: **phase 2** (ADA and native assets; D20). Plutus scripts, reference scripts and datum-only reference inputs (phase 3) come next. Decisions and their rationale are in [design-history.md](design-history.md); agent and contributor instructions are in [AGENTS.md](AGENTS.md).
+Status: **phase 3** (D22): ADA, native assets (D20), Plutus execution through txflow's burner, reference scripts and datum-only reference inputs. Not yet realized: script-address outputs, more than one script input per transaction, datums, and witness-script bytes beyond the burner's (txflow does not build them yet). Decisions and their rationale are in [design-history.md](design-history.md); agent and contributor instructions are in [AGENTS.md](AGENTS.md).
 
 ## Usage
 
@@ -34,9 +34,9 @@ Options (`txgen plan --help`):
 
 Durations are written like `3600`, `90m`, `1h` or `500ms`.
 
-`--no-cleanup` omits the clean-up phase (D14, D21): leftovers and their tokens stay at the run address and no recovery step is needed, for networks that will be respun anyway. `--no-assets` gives ADA-only (phase-1) transactions; `--no-padding` leaves every transaction at its natural size (for calibrating the size estimate). `--inline-datums` emits inline datums, which txflow's IR does not accept yet (design-history D16); it is off by default.
+`--no-cleanup` omits the clean-up phase (D14, D21): leftovers and their tokens stay at the run address and no recovery step is needed, for networks that will be respun anyway. `--no-scripts` turns phase 3 off (no burner runs, reference scripts or reference inputs; the plan is then the phase-2 plan). `--no-assets` gives ADA-only (phase-1) transactions; `--no-padding` leaves every transaction at its natural size (for calibrating the size estimate). `--inline-datums` emits inline datums, which txflow's IR does not accept yet (design-history D16); it is off by default.
 
-Validate a plan against txflow offline (`txflow check`, then `materialise` against txflow's public dummy context; nothing is submitted):
+Validate a plan against txflow offline (`txflow check`, then `materialise` against txflow's public dummy context with Musashi's protocol parameters from [data/musashi-pparams.json](data/musashi-pparams.json), a 2026-11-23 snapshot, or `PPARAMS=FILE`; nothing is submitted):
 
 ```bash
 git submodule update --init vendor/txflow
@@ -55,7 +55,7 @@ cabal run txgen -- check \
   [--manifest run.manifest.json]
 ```
 
-The report grades each shape column (Kolmogorov–Smirnov distance to the table; exact, approximate, off, or not realized in the current phase), the correlations between realized columns, and the arrivals' Haar wavelet variance per time scale against simulations of the timing spec. `plan` appends the same section to its report.
+The report grades each shape column (Kolmogorov–Smirnov distance to the table; exact, approximate, off, limited (realized only as far as txflow allows: `n_script_inputs` is 0 or 1), or not realized in the current phase), the correlations between realized columns, and the arrivals' Haar wavelet variance per time scale against simulations of the timing spec. `plan` appends the same section to its report.
 
 ## Inputs
 

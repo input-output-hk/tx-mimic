@@ -32,7 +32,7 @@ fanoFactor durMs windowMs times
 renderReport :: Timing -> Int64 -> Plan -> Builder
 renderReport timing durMs plan =
     mconcat
-        [ "# txgen plan report (design-history.md D13, D18, D20)\n"
+        [ "# txgen plan report (design-history.md D13, D18, D20, D22)\n"
         , "plan:\n"
         , kv 2 "transactions" (intDec (psTxs s))
         , kv 2 "inputs" (intDec (psInputs s))
@@ -50,6 +50,14 @@ renderReport timing durMs plan =
         , kv 2 "setup_transactions" (intDec (psSetupTxs s))
         , kv 2 "asset_entries_clipped_rows" (intDec (psEntriesClipped s))
         , kv 2 "mint_clipped_rows" (intDec (psMintClipped s))
+        , kv 2 "script_transactions" (intDec (psScriptTxs s) <> "  # with a burner run (txflow adds a fuel input and the shared collateral)")
+        , kv 2 "script_steps_raised" (intDec (psStepsRaised s) <> "  # below the burner's floor or its ~239 steps per memory unit")
+        , kv 2 "script_mem_raised" (intDec (psMemRaised s) <> "  # below the burner's floor or above ~20,000 steps per memory unit")
+        , kv 2 "script_extra_input" (intDec (psFuelExtraInput s) <> "  # script rows with one input, which gain the fuel input")
+        , kv 2 "pool_transactions" (intDec (psPoolTxs s))
+        , kv 2 "pool_reference_script_bytes" (int64Dec (psPoolScriptBytes s))
+        , kv 2 "pool_datum_outputs" (intDec (psPoolDatumOutputs s) <> "  # plain outputs read as datum-only reference inputs (txflow has no datums)")
+        , kv 2 "reference_scripts_clipped_rows" (intDec (psRefScriptsClipped s))
         , "timing:\n"
         , kv 2 "duration_ms" (int64Dec durMs)
         , kv 2 "implied_rate_tx_per_s" (dbl impliedRate)
