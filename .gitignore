@@ -1,0 +1,21 @@
+# Host-generated environment snapshot (claude-env gen-dev-env.sh); machine-specific.
+dev-env.sh
+
+# Nix
+result
+result-*
+
+# Haskell
+dist-newstyle/
+.ghc.environment.*
+cabal.project.local*
+
+# Secrets and keys: never commit.
+*.skey
+*.vkey
+.env
+.pgpass
+
+# Python exploration
+__pycache__/
+.ipynb_checkpoints/
