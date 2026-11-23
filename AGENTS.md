@@ -85,7 +85,8 @@ Create a directory when its first real file arrives; do not scaffold empty ones.
 ### SQL and data
 
 - Queries are read-only. Never run anything that writes to a db-sync database.
-- Connection details (host, user, password, `PGPASSFILE`) are never committed. Read them from the environment (`PGHOST`, `PGDATABASE`, and so on) or a git-ignored file.
+- Connection details live in `dbsync.env` (git-ignored), created from [dbsync.env.example](dbsync.env.example) and loaded with `source dbsync.env`. It sets libpq variables (`PGHOST`, `PGDATABASE`, …) and `PGOPTIONS` that make every session read-only with a statement timeout. Never commit it, print `PGPASSWORD`, or copy credentials anywhere else.
+- Agents are authorized (Brian, 2026-11-23) to run read-only queries against the db-sync instance configured in `dbsync.env`.
 - Before running an expensive query against a shared db-sync instance, estimate its cost (`EXPLAIN`) and bound it by slot or epoch range; ask before running one that could take more than a few minutes.
 
 ### Nix, image, and deployment
@@ -131,6 +132,7 @@ Probe etiquette: probing an undocumented enforced limit once is legitimate; neve
 
 ## 💬 Working with Brian
 
+- Brian does all commits, pushes, and merges. Agents edit the working tree only; do not run `git commit`, `git push`, or merge.
 - Brian works in Mountain Time; use his local date for journal entries, not the container's UTC clock.
 - Make routine judgment calls and note them in the journal. Ask first about anything that changes the shape of the project: the characteristics-table schema, the temporal model, the tx-validity strategy, the repository layout, or a new flake input.
 - Finish the task asked and state plainly what was not done or not verified.
