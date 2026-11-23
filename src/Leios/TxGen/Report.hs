@@ -32,7 +32,7 @@ fanoFactor durMs windowMs times
 renderReport :: Timing -> Int64 -> Plan -> Builder
 renderReport timing durMs plan =
     mconcat
-        [ "# txgen plan report (phase 1: ADA only; design-history.md D13)\n"
+        [ "# txgen plan report (design-history.md D13, D18, D20)\n"
         , "plan:\n"
         , kv 2 "transactions" (intDec (psTxs s))
         , kv 2 "inputs" (intDec (psInputs s))
@@ -46,6 +46,9 @@ renderReport timing durMs plan =
         , kv 2 "cleanup_levels" (intDec (psCleanupLevels s))
         , kv 2 "unpadded_transactions" (intDec (psUnpadded s))
         , kv 2 "metadata_capped_transactions" (intDec (psMetadataCapped s))
+        , kv 2 "setup_transactions" (intDec (psSetupTxs s))
+        , kv 2 "asset_entries_clipped_rows" (intDec (psEntriesClipped s))
+        , kv 2 "mint_clipped_rows" (intDec (psMintClipped s))
         , "timing:\n"
         , kv 2 "duration_ms" (int64Dec durMs)
         , kv 2 "implied_rate_tx_per_s" (dbl impliedRate)

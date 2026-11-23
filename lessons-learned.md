@@ -6,6 +6,10 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ## 2026-11-23
 
+### Validate at the largest scale you will run, not only at a convenient one
+
+Phase 2 passed every check at 2,000 and 10,000 transactions and then failed at 100,000 in two ways. (1) An average per-entry byte cost, fitted on small asset ids, undershot once asset names had six digits, and txflow rejected a padding target below the natural size. The fix computes entry bytes exactly. (2) Funding grew superlinearly (1,794 sources at 10,000 over 1 hour, 39,182 at 100,000 over 1 day): over a day, chains hit the depth cap and token outputs accumulate, effects too small to see in an hour. Run the full-scale plan through the real builder ([scripts/txflow-offline-check.sh](scripts/txflow-offline-check.sh)) before calling a phase done.
+
 ### Remove known overhead before judging fidelity: it can hide an error of the opposite sign
 
 txgen's size check first failed because txflow adds 67–107 bytes of mandatory attribution metadata to every transaction, so built transactions looked too large. Measuring that overhead exactly from the CBOR ([src/Leios/TxGen/Manifest.hs](src/Leios/TxGen/Manifest.hs)) and subtracting it showed the opposite problem: txflow's transactions are leaner than mainnet's (enterprise addresses, one signature), and most unpadded ones were 25–100 bytes *under* their mainnet size. Two errors of opposite sign had partly cancelled. Once the overhead was accepted, the fix was to pad to mainnet size plus the overhead. Measure every known, accepted overhead exactly and remove it, then judge what remains. A partly cancelling pair of errors looks like a smaller single error.

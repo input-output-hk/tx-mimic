@@ -92,7 +92,7 @@ valuesBalance cfg plan = conjoin (consumedNotMin : explicitAboveMin : checks)
         let inVal (Source s) = planSources plan !! s
             inVal r = Map.findWithDefault 0 r vals
             others = sum [case v of Explicit x -> x; _ -> minU | v <- ptOutputs t, v /= ChangeValue]
-            changeVal = sum (map inVal (ptInputs t)) - pcFeeUpperBound cfg - others
+            changeVal = sum (map inVal (ptInputs t)) - ptFeeBound t - others
             vals' =
                 Map.union vals . Map.fromList $
                     [ (Output (ptIndex t) j, case v of Explicit x -> x; ChangeValue -> changeVal; MinValue -> minU)
@@ -100,6 +100,34 @@ valuesBalance cfg plan = conjoin (consumedNotMin : explicitAboveMin : checks)
                     ]
             ok = counterexample ("tx " <> show (ptIndex t) <> " underfunded: change " <> show changeVal) (changeVal >= minU)
          in (ok : acc, vals')
+
+-- Asset bookkeeping over the whole plan: setup outputs hold what setup mints;
+-- each workload transaction's input holdings plus its mint equal the sum of its
+-- outputs' holdings; no output lists an asset twice or more than the cap; and
+-- clean-up burns exactly what the leftovers hold.
+assetsConserved :: PlanConfig -> Plan -> Property
+assetsConserved cfg plan =
+    conjoin
+        [ conjoin (map txOk (planTxs plan))
+        , counterexample "clean-up does not burn every leftover token" cleanupOk
+        ]
+  where
+    bag hs = Map.filter (/= 0) (Map.fromListWith (+) [(hAsset h, hQty h) | h <- hs])
+    setupHold = Map.fromList [(SetupOutput (stIndex s) 0, stMint s) | s <- planSetup plan]
+    txHold = Map.fromList [(Output (ptIndex t) j, hs) | t <- planTxs plan, (j, hs) <- zip [0 ..] (ptTokens t)]
+    holdOf r = Map.findWithDefault [] r (Map.union setupHold txHold)
+    txOk t =
+        let inBag = Map.unionWith (+) (bag (concatMap holdOf (ptInputs t))) (bag (ptMint t))
+            outBag = bag (concat (ptTokens t))
+         in counterexample ("tx " <> show (ptIndex t) <> " does not conserve assets") (Map.filter (/= 0) inBag === outBag)
+                .&&. counterexample "an output repeats an asset" (all (\hs -> length hs == Map.size (bag hs)) (ptTokens t))
+                .&&. counterexample "an output exceeds the entry cap" (all ((<= pcMaxEntriesPerOutput cfg) . length) (ptTokens t))
+                .&&. counterexample "a placement holds no units" (all (all ((> 0) . hQty)) (ptTokens t))
+    spent = Set.fromList (concatMap ptInputs (planTxs plan))
+    leftovers =
+        [r | r <- Map.keys (Map.union setupHold txHold), r `Set.notMember` spent]
+    cleanupOk =
+        bag (concatMap holdOf leftovers) == Map.map negate (bag (concatMap ctBurn (planCleanup plan)))
 
 main :: IO ()
 main = hspec $ do
@@ -148,6 +176,17 @@ main = hspec $ do
             let cfg = defaultPlanConfig
                 render = toLazyByteString . renderSpec (RenderConfig "x" 1 "w" "relay" "n2n" []) . planFrom rows 200 600000 cfg
              in render seed === render seed
+
+    describe "Assets (phase 2)" $ modifyMaxSuccess (const 25) $ do
+        prop "conserve every asset, never repeat one in an output, and leave none after clean-up" $ \seed -> ioProperty $ do
+            Right table <- readShapeTable "data/poc/tx_shape.tsv.gz"
+            let (g1, g2) = split (mkGen seed)
+                n = 300
+                (rows, _) = sampleRows table n g1
+                (ts, _) = arrivalTimes poissonTiming 0 600000 n g2
+                cfg = defaultPlanConfig{pcLagMs = 5000}
+                plan = planWorkload cfg 600000 (zip ts rows)
+            pure (assetsConserved cfg plan)
 
     describe "Fidelity" $ do
         it "KS is 0 for identical distributions and 1 for disjoint ones" $ do

@@ -251,6 +251,9 @@ assessFidelity cfg table timing startHour durMs gen built plan =
     m = length rows
     bound = fcKsCoefficient cfg * sqrt (fromIntegral (n + m) / fromIntegral (max 1 (n * m)))
     datumsRealized = any ((> 0) . ptInlineDatums) txs
+    -- phase 2: assets are realized when the plan carries any (off with pcAssets = False)
+    assetsRealized = any (\t -> not (all null (ptTokens t)) || not (null (ptMint t))) txs
+    assetsCol f = if assetsRealized then Just f else Nothing
     realizedSize t = case built >>= IM.lookup (ptIndex t) of
         Just b -> btSize b - btAttribution b
         Nothing ->
@@ -259,7 +262,7 @@ assessFidelity cfg table timing startHour durMs gen built plan =
              in case ptPadBytes t of
                     Just p -> p + pcPadOvershootMeanBytes cfg' - pcAttributionBytes cfg'
                     Nothing ->
-                        naturalSizeEstimate (ptInlineDatums t > 0) (ptMetadataBytes t) (ptRow t)
+                        naturalSizeEstimate (planPolicyCount plan) (ptInlineDatums t > 0) (ptMetadataBytes t) (ptTokens t) (ptMint t) (ptRow t)
                             - (if ptMetadataBytes t > 0 then pcAttributionBytes cfg' else pcAttributionAuxOnlyBytes cfg')
     columns =
         [ -- graded at txflow's padding granularity: it pads in 64-byte metadata chunks (D18)
@@ -269,9 +272,9 @@ assessFidelity cfg table timing startHour durMs gen built plan =
         , Column "metadata_bytes" 1 srMetadataBytes (Just ptMetadataBytes)
         , Column "has_validity_start" 1 srHasValidityStart (Just (srHasValidityStart . ptRow))
         , Column "n_outputs_inline_datum" 1 srOutputsInlineDatum (if datumsRealized then Just (fromIntegral . ptInlineDatums) else Nothing)
-        , Column "n_outputs_with_assets" 1 srOutputsWithAssets Nothing
-        , Column "n_asset_entries" 1 srAssetEntries Nothing
-        , Column "n_mint_entries" 1 srMintEntries Nothing
+        , Column "n_outputs_with_assets" 1 srOutputsWithAssets (assetsCol (fromIntegral . length . filter (not . null) . ptTokens))
+        , Column "n_asset_entries" 1 srAssetEntries (assetsCol (fromIntegral . length . concat . ptTokens))
+        , Column "n_mint_entries" 1 srMintEntries (assetsCol (fromIntegral . length . ptMint))
         , Column "n_outputs_script_address" 1 srOutputsScriptAddress Nothing
         , Column "n_script_inputs" 1 srScriptInputs Nothing
         , Column "exunits_mem" 1 srExunitsMem Nothing

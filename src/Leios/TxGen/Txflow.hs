@@ -46,35 +46,71 @@ renderSpec rc plan =
         , "experiment: " <> quoted (rcExperiment rc) <> "\n"
         , "seed: " <> word64Dec (rcSeed rc) <> "\n"
         , "wallets: { " <> wallet <> ": {} }\n"
+        , if null (planPolicies plan)
+            then ""
+            else "policies:\n" <> foldMap policy (planPolicies plan)
         , "sources:\n"
         , foldMap source (zip [0 ..] (planSources plan))
         , "txs:\n"
+        , foldMap setupTx (planSetup plan)
         , foldMap workloadTx (planTxs plan)
         , foldMap cleanupTx (planCleanup plan)
         , "schedule:\n  releases:\n"
-        , foldMap (\t -> release (txName (ptIndex t)) (ptTimeMs t)) (planTxs plan)
+        , foldMap (\s -> release (setupName (stIndex s)) 0) (planSetup plan)
+        , foldMap (\t -> release (txName (ptIndex t)) (planSetupLeadMs plan + ptTimeMs t)) (planTxs plan)
         , foldMap (\c -> release (cleanupName (ctIndex c)) (ctTimeMs c)) (planCleanup plan)
         ]
   where
     wallet = string7 (rcWallet rc)
     width =
         maximum
-            [6, digits (length (planSources plan)), digits (length (planTxs plan)), digits (length (planCleanup plan))]
+            [ 6
+            , digits (length (planSources plan))
+            , digits (length (planSetup plan))
+            , digits (length (planTxs plan))
+            , digits (length (planCleanup plan))
+            ]
     digits = length . show
     padded c i = let s = show i in string7 (c : replicate (width - length s) '0' ++ s)
     sourceName = padded 's'
     txName = padded 't'
     cleanupName = padded 'c'
+    setupName = padded 'u'
     refName (Source s) = sourceName s
     refName (Output i j) = txName i <> "." <> intDec j
+    refName (SetupOutput i j) = setupName i <> "." <> intDec j
     refName (CleanupOutput c) = cleanupName c <> ".0"
     list xs = "[" <> mconcat (intersperse ", " xs) <> "]"
     source (s, v) = "  " <> sourceName s <> ": { owner: " <> wallet <> ", lovelace: " <> int64Dec v <> " }\n"
+    policy p = "  " <> policyName p <> ": { after_slot: " <> intDec p <> " }\n"
+    policyName p = let s = show p in string7 ('p' : replicate (2 - length s) '0' ++ s)
+    asset h = policyName (assetPolicy npol (hAsset h)) <> "." <> string7 (assetName (hAsset h))
+    npol = planPolicyCount plan
+    holdings hs = "{ " <> mconcat (intersperse ", " [asset h <> ": " <> int64Dec (hQty h) | h <- hs]) <> " }"
+    mintField [] = ""
+    mintField hs = ", mint: " <> holdings hs
+
+    setupTx s =
+        "  "
+            <> setupName (stIndex s)
+            <> ": { inputs: ["
+            <> refName (stInput s)
+            <> "]"
+            <> mintField (stMint s)
+            <> ", outputs: [{ to: "
+            <> wallet
+            <> ", lovelace: "
+            <> lovelace (case stOutputs s of v : _ -> v; [] -> MinValue)
+            <> ", tokens: "
+            <> holdings (stMint s)
+            <> " }, { to: "
+            <> wallet
+            <> ", lovelace: change }], labels: [setup] }\n"
 
     workloadTx t =
         let row = ptRow t
             nInline = ptInlineDatums t
-            outs = zipWith (output (ptPadBytes t) nInline) [0 ..] (ptOutputs t)
+            outs = zipWith3 (output (ptPadBytes t) nInline) [0 ..] (ptOutputs t) (ptTokens t)
             meta
                 | ptMetadataBytes t > 0 =
                     ", metadata: { " <> intDec metadataLabel <> ": " <> list (map quotedB (metadataItems (ptMetadataBytes t))) <> " }"
@@ -86,17 +122,20 @@ renderSpec rc plan =
                 <> list (map refName (ptInputs t))
                 <> ", outputs: "
                 <> list outs
+                <> mintField (ptMint t)
                 <> ", labels: [workload]"
                 <> meta
                 <> validity
                 <> " }\n"
 
-    output :: Maybe Int64 -> Int -> Int -> OutValue -> Builder
-    output pad nInline j v =
+    output :: Maybe Int64 -> Int -> Int -> OutValue -> [Holding] -> Builder
+    output pad nInline j v hs =
         "{ to: "
             <> wallet
             <> ", lovelace: "
             <> lovelace v
+            -- the change output lists no tokens: txflow gives it what the others leave
+            <> (if null hs || v == ChangeValue then "" else ", tokens: " <> holdings hs)
             <> (if j == 0 then maybe "" (\p -> ", pad_bytes: " <> int64Dec p) pad else "")
             <> (if j < nInline then ", datum: { inline: " <> quoted inlineDatum <> " }" else "")
             <> " }"
@@ -109,6 +148,7 @@ renderSpec rc plan =
             <> cleanupName (ctIndex c)
             <> ": { inputs: "
             <> list (map refName (ctInputs c))
+            <> mintField (ctBurn c)
             <> ", outputs: [{ to: "
             <> wallet
             <> ", lovelace: change }], labels: [cleanup] }\n"

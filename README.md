@@ -2,7 +2,7 @@
 
 Plans Cardano transaction workloads that mimic mainnet, for load testing Leios testnets such as Musashi. It samples a transaction-shape table and a timing spec, both extracted from mainnet with cardano-db-sync, and writes a [txflow](https://github.com/input-output-hk/txflow) experiment spec. txflow then funds, builds, signs and submits it.
 
-Status: **phase 1** (ADA-only transactions). Native assets (phase 2) and Plutus scripts, reference scripts and datum-only reference inputs (phase 3) come next. Decisions and their rationale are in [design-history.md](design-history.md) (D1–D14); agent and contributor instructions are in [AGENTS.md](AGENTS.md).
+Status: **phase 2** (ADA and native assets; D20). Plutus scripts, reference scripts and datum-only reference inputs (phase 3) come next. Decisions and their rationale are in [design-history.md](design-history.md); agent and contributor instructions are in [AGENTS.md](AGENTS.md).
 
 ## Usage
 
@@ -34,7 +34,7 @@ Options (`txgen plan --help`):
 
 Durations are written like `3600`, `90m`, `1h` or `500ms`.
 
-`--inline-datums` emits inline datums, which txflow's IR does not accept yet (design-history D16); it is off by default.
+`--no-assets` gives ADA-only (phase-1) transactions; `--no-padding` leaves every transaction at its natural size (for calibrating the size estimate). `--inline-datums` emits inline datums, which txflow's IR does not accept yet (design-history D16); it is off by default.
 
 Validate a plan against txflow offline (`txflow check`, then `materialise` against txflow's public dummy context; nothing is submitted):
 

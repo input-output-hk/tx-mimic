@@ -6,6 +6,36 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-11-23
 
+### D20 — Phase 2: synthetic native assets, setup minting, clean-up burning
+
+**Decision (🤖, while Brian was away; for his review).** Implemented in [src/Leios/TxGen/Plan.hs](src/Leios/TxGen/Plan.hs) and [src/Leios/TxGen/Txflow.hs](src/Leios/TxGen/Txflow.hs). Native assets are on by default; `--no-assets` gives phase-1 plans, identical to before.
+- **Synthetic tokens.** 16 txflow time-lock policies (`p01`–`p16`, `after_slot` 1–16, no signature needed) and asset names `a<id>`; 10¹² units minted per asset so repeated splitting never runs out. Consecutive ids share a policy in blocks of 32 (`assetPolicy`), so outputs carry few policies, as mainnet multi-asset outputs mostly do. ❓🤖 **SCRUTINY:** the shape table does not record policies per output. Before the blocking, each asset had its own policy, which inflated asset outputs by about 31 bytes per entry and pushed one unpadded transaction 1,570 bytes over its mainnet size.
+- **Rows with asset outputs** (`A` outputs, `E` entries, `M` mints). The row's `E` entries are placed round-robin over a set `S` of distinct assets: every asset in `S` is placed, no output repeats one, and nothing leaks into `change`. `S` is the `M` minted assets plus token inputs holding `⌈E/A⌉ − M … E − M` distinct assets. Further input slots are filled with token inputs while the distinct assets stay within that budget, as mainnet spends asset UTxOs as ordinary inputs; this cut funding sources from 1,119 to 305 on a 2,000-transaction plan. Holdings from several inputs are merged per asset. A row's change output may carry assets; txflow gives `change` whatever the listed outputs leave, which by construction is exactly its planned share.
+- **Burn rows** (mint entries but no asset outputs; 6 of 5,000 rows): consume a token input holding exactly `M` assets and burn all of it.
+- **Setup phase** (label `setup`, released at 0 ms; the workload is shifted by `pcSetupLeadMs`, 120 s): when no ready token output fits, a setup transaction mints one from a funding source. Its ADA change joins the plain pool.
+- **Clean-up** (D14) burns every leftover token, at most 150 entries per transaction, so only ADA is consolidated.
+- **Limits.** At most 200 entries per output, under Musashi's `maxValueSize` of 5,000; this clips 1 of 5,000 rows. Mints beyond a row's entries are dropped (2 rows). The report counts both.
+- **Values.** Minimum ADA for outputs with assets uses `(230 + 31 × policies + 17 × entries) × coinsPerUtxoByte × 1.25`.
+- **Size estimate** extended with calibrated asset terms: per output 30.6 bytes per policy and 14.2 per entry on average; per mint 42.9 per policy and 16.5 per entry. Fitted on 3,000 unpadded builds (`--no-padding`), 1,726 of them with assets. Entry bytes are computed exactly (1 + name length + the quantity's CBOR width): average per-entry terms undershot at 100,000 transactions, where asset names have more digits, and txflow rejected one padding target (1,603 bytes for a 1,625-byte transaction). On the 3,000 calibration builds the exact estimate is never below the built size (median +10 bytes).
+
+**Result** (10,000 over 1 hour, seed 42, txflow-built):
+- **Fidelity passes:** `n_outputs_with_assets`, `n_asset_entries` and `n_mint_entries` exact (KS ≤ 0.0033); all 21 pairwise correlations exact; size approximate (KS 0.067, built mean 1,245.0 vs 1,248.1); timing 0 scales outside its band.
+- **txflow** checks and materialises all 10,253 transactions: 595 mint 5,525 assets; burns 8,411 (clean-up and burn rows).
+
+**Open for Brian.**
+- **Funding.** Recoverable by clean-up, so not spending under the standing approval, but a run must have it at hand; the wallet holds 49,995 tADA. Fee reserve is now 110% of the linear fee at each transaction's size bound (was a flat 16,384-byte worst case), and ADA-only minimum ADA is 1.2 tADA (was 2).
+  - 10,000 over 1 hour: 12,673 tADA locked (was 22,469 with the flat bounds).
+  - 100,000 over 1 day: 154,906 tADA in 39,182 sources (was 270,035). Depth cap 400 instead of 50: 17,274 sources, 113,278 tADA. ADA-only (`--no-assets`): 4,752 sources, 83,057 tADA.
+  - **Main cause:** outputs holding assets accumulate (45,992 leftovers), because only asset transactions spend them, starving the plain pool.
+  - **Options, each a trade-off:** let non-asset transactions spend token UTxOs and burn the tokens (`n_mint_entries` no longer exact); a higher depth cap (longer orphan cascades); top up between runs from the faucet; or shorter, separately funded runs.
+- **Tokens leaving the pool.** Non-asset rows never take token inputs, so tokens never move into an asset-free transaction.
+- **The policy-block size of 32** is an assumption.
+
+**Alternatives considered.**
+- Mint every asset a row needs in that row: makes `n_mint_entries` wrong for 96% of asset rows.
+- Let `change` absorb unplaced tokens: adds unplanned asset outputs and entries.
+- One policy per asset: inflates sizes, as above.
+
 ### D19 — Sequence: feature-complete before scaling
 
 **Decision (Brian).** After the fidelity check (D18), build phase 2 (native assets) and then phase 3 (Plutus, reference scripts, datum-only reference inputs). Only then do another Musashi run or replace the `cardano-cli` submission stopgap with a dedicated client (node-to-client or node-to-node).
