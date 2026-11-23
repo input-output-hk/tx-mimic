@@ -1,0 +1,63 @@
+# shellcheck shell=bash
+# Validate a txgen plan against txflow offline: `txflow check`, then `txflow
+# materialise` against txflow's public dummy chain context (a well-known key
+# that controls no funds, and a fake UTxO), then compare the built sizes with
+# the plan's padding targets. Nothing is submitted; the built transactions are
+# valid in shape only.
+#
+# Usage (from the repository root):
+#   bash scripts/txflow-offline-check.sh PLAN.yaml [OUT_DIR]
+#
+# Writes OUT_DIR/<plan>.offline-context.yaml and OUT_DIR/<plan>.manifest.json
+# (OUT_DIR defaults to the plan's directory) and prints a size summary. Builds
+# txflow (vendor/txflow, D15) first if its release binary is missing.
+#
+# No shebang: this container has no /usr/bin/env; invoke with `bash`.
+
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+  echo "usage: bash $0 PLAN.yaml [OUT_DIR]" >&2
+  exit 2
+fi
+
+PLAN="$1"
+OUT_DIR="${2:-$(dirname "$PLAN")}"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TXFLOW_DIR="$REPO_ROOT/vendor/txflow"
+TXFLOW="$TXFLOW_DIR/target/release/txflow"
+BASE="$(basename "${PLAN%.yaml}")"
+CTX="$OUT_DIR/$BASE.offline-context.yaml"
+MANIFEST="$OUT_DIR/$BASE.manifest.json"
+
+[[ -e "$TXFLOW_DIR/Cargo.toml" ]] || { echo "vendor/txflow is not checked out: git submodule update --init vendor/txflow" >&2; exit 1; }
+if [[ ! -x "$TXFLOW" ]]; then
+  echo "building txflow ..." >&2
+  cargo build --release -p txflow --manifest-path "$TXFLOW_DIR/Cargo.toml" >&2
+fi
+mkdir -p "$OUT_DIR"
+
+# The demo context with one fake UTxO of 10^9 ADA, enough for any plan's sources.
+sed 's/lovelace: 1000000000$/lovelace: 1000000000000000/' "$TXFLOW_DIR/examples/demo-context.yaml" > "$CTX"
+grep -q 'lovelace: 1000000000000000$' "$CTX" || { echo "could not enlarge the demo context's funding UTxO" >&2; exit 1; }
+
+echo "== txflow check" >&2
+"$TXFLOW" check "$PLAN"
+echo "== txflow materialise" >&2
+"$TXFLOW" materialise --context "$CTX" -o "$MANIFEST" "$PLAN"
+
+echo "== sizes (built vs plan)" >&2
+yq -o=json '.txs | to_entries | map({"key": .key, "value": (.value.outputs | map(.pad_bytes // 0) | max)}) | from_entries' "$PLAN" \
+  | jq -r --slurpfile m "$MANIFEST" '
+      . as $pad
+      | [$m[0].txs[] | select(.kind == "experiment") | {name, size, target: ($pad[.name] // 0)}] as $t
+      | ($t | map(select(.target > 0))) as $padded
+      | ($t | map(select(.target == 0))) as $plain
+      | "experiment txs:      \($t | length)",
+        "padded:              \($padded | length)",
+        "  reached target:    \($padded | map(select(.size >= .target)) | length)",
+        "  overshoot max:     \(if ($padded | length) > 0 then ($padded | map(.size - .target) | max) else 0 end) bytes",
+        "unpadded:            \($plain | length)",
+        "total bytes:         \($t | map(.size) | add)",
+        "funding txs:         \($m[0].txs | map(select(.kind == "funding")) | length)"'
+echo "manifest: $MANIFEST" >&2

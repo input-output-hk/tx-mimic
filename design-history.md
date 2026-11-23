@@ -6,6 +6,36 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-11-23
 
+### D17 — Musashi access: Leios-prototype cardano-cli, a forwarded socket, and a local run key
+
+**Decision (Brian; implementation 🤖).**
+- **Binaries.** The dev shell's `cardano-cli`/`cardano-node` are upstream's prebuilt Leios-prototype release **`rc-2026w45`** (input-output-hk/ouroboros-leios GitHub Releases, musl-static tarball), packaged by [nix/cardano-node-leios.nix](nix/cardano-node-leios.nix).
+  - **Provenance.** Adapted from bwbush/ouroboros-leios-exploration's derivation; arc-leios-ha (`baselining/runtime/bundle.nix`) uses the same tarballs.
+  - **Pin and checks.** x86_64-linux SRI `sha256-aMt3AlviVc9GvuFoa9qqfbYzCEoUAmPLrse5+n1bs4E=` (upstream's own `.sha256`, verified 2026-11-23). The install check requires `cardano-cli --version` to report `intersectmbo/cardano-node` rev `7b8ca5a178ee47a6f34be88de299ce936588bf9d` (branch `leios-prototype`, per the release tag's `flake.lock`). No new flake input, so `flake.lock` is unchanged.
+- **Mainnet binaries off PATH.** The 11.1.3 binaries (`cardano-node-bin`) leave the shell's PATH, because both provide `cardano-cli`. They remain a package output.
+- **Node access.** Brian forwards a Musashi node socket to `musashi.socket` in the repository root (git-ignored). Use it with `CARDANO_NODE_SOCKET_PATH=$PWD/musashi.socket` and `--testnet-magic 164`.
+- **Run key.** A payment key pair and enterprise address generated locally with `cardano-cli`, in `keys/musashi-payment.{skey,vkey,address}` (git-ignored, mode 600), to be funded with tADA by Brian. The signing key never leaves `keys/`.
+
+**Why `rc-2026w45`.** Musashi's live `config.json` requires `MinNodeVersion` `11.2.0.164-rc-2026w44`, and the Musashi Operations Book recommended `rc-2026w45`. Both were checked on 2026-11-23: the first directly, the second via a subagent reading the book. Later releases (w46, w47) exist and upstream notes say they interoperate with w45. A mismatched week can sync and then reject blocks, so the pin follows the network, not the newest tag.
+
+**Alternatives considered.**
+- Build from source (`github:input-output-hk/ouroboros-leios/<tag>#cardano-cli-static`): needs haskell.nix with import-from-derivation and cache.iog.io, and is x86_64-linux only.
+- Keep the mainnet 11.1.3 `cardano-cli`: `cardano-cli latest` is Conway, and Musashi needs the Dijkstra-era `cardano-cli dijkstra` commands.
+
+**Network facts (checked 2026-11-23).** Magic 164; system start 2026-10-18T00:00:00Z (after the 2026-10-20 respin); configuration and genesis files at <https://book.play.dev.cardano.org/environments-pre/leios/>; bootstrap relay `leios-node.play.dev.cardano.org:3001`.
+
+### D16 — Conforming to txflow as implemented: what txgen adapts and what we patch
+
+**Context.** Running txgen plans through txflow's `check` and `materialise` (vendor/txflow at `5c0b0c2`) showed where txflow's code diverges from its specification.
+
+**Decisions (🤖, within D11 and D15; for Brian's review).**
+1. **Inline datums are opt-in** (`txgen plan --inline-datums`, off by default). txflow's IR (`crates/txflow-core/src/ir.rs`) says "No datums. Unknown fields are rejected", although `specs/data-model.md` lists `datum`. When datums are off, the report lists `n_outputs_inline_datum` as not realized.
+2. **Metadata above 8,000 bytes moves into padding.** txflow's code caps metadata at 8,192 encoded bytes. Its `pad_bytes` padding is also auxiliary data (label 1023), so the transaction's size, and therefore its load, is unchanged; only the split between labels differs. This affects about 0.1% of transactions; the report counts them.
+3. **Padding targets are capped 80 bytes below `maxTxSize`.** txflow pads in 64-byte chunks, overshooting a target by up to 70 bytes (measured), so a mainnet target near 16,384 bytes would otherwise build an oversized transaction.
+4. **The one-hour schedule cap is patched** (D11 says ignore it): [patches/txflow/0001-Allow-schedule-offsets-up-to-30-days.patch](patches/txflow/0001-Allow-schedule-offsets-up-to-30-days.patch) raises `MAX_OFFSET_MS` to 30 days and passes txflow's own CI checks (fmt, clippy `-D warnings`, 209 tests). It is a candidate upstream PR. `MAX_SENDS` (200,000) is kept: raising it to 10 million made txflow's cap test allocate every send, and 200,000 already covers runs of up to 200,000 transactions.
+
+**Rejected alternative for (2) and (4).** Patching txflow for every limit. The metadata cap has a lossless planner-side workaround, so a patch would add upstream surface for no fidelity gain. The schedule cap has no planner-side workaround short of splitting runs into one-hour specs.
+
 ### D15 — txflow as a git submodule; changes as idempotent patches; Rust from nixpkgs
 
 **Decision (Brian).**

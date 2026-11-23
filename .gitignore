@@ -30,3 +30,9 @@ analysis/data/
 # Plans written by the README's example `txgen plan ... --out run.yaml` (regenerable).
 /run.yaml
 /run.report.yaml
+
+# Musashi access (never commit): the forwarded node socket and the run's payment
+# key, verification key and address, kept in keys/.
+musashi.socket
+/keys/
+*.address

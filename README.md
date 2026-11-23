@@ -34,6 +34,16 @@ Options (`txgen plan --help`):
 
 Durations are written like `3600`, `90m`, `1h` or `500ms`.
 
+`--inline-datums` emits inline datums, which txflow's IR does not accept yet (design-history D16); it is off by default.
+
+Validate a plan against txflow offline (`txflow check`, then `materialise` against txflow's public dummy context; nothing is submitted):
+
+```bash
+git submodule update --init vendor/txflow
+bash scripts/apply-txflow-patches.sh       # our txflow patches (D15, D16)
+bash scripts/txflow-offline-check.sh run.yaml
+```
+
 The same seed and inputs give a byte-identical plan.
 
 ## Inputs

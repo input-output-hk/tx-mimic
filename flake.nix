@@ -81,9 +81,11 @@
         #   gh api repos/IntersectMBO/cardano-node/releases/tags/<tag> \
         #     --jq '.assets[] | "\(.name) \(.digest)"'
         # 11.1.3 is the latest non-prerelease as of 2026-11-23. It is a mainnet
-        # node, NOT the Leios prototype; a Leios testnet may need binaries
-        # from the cardano-node leios-prototype branch instead (open question).
-        # Validate: `cardano-cli --version && cardano-node --version`.
+        # node, NOT the Leios prototype, so it is NOT on the dev shell's PATH
+        # (Musashi needs cardano-node-leios below, and both provide
+        # `cardano-cli`); kept as `packages.cardano-node-bin` for mainnet or
+        # local-devnet work: `nix build .#cardano-node-bin`.
+        # Validate: `result/bin/cardano-cli --version`.
         cardanoNodeVersion = "11.1.3";
         cardanoNodeAssets = {
           x86_64-linux = {
@@ -95,6 +97,10 @@
             sha256 = "3b638c87448bf08d3680f9116ca92e876579b865c0540f8f33b5c586a02ebf8a";
           };
         };
+        # Musashi's cardano-node/cardano-cli (rc-2026w45): see the file's header
+        # for why prebuilt, the version-matching rule and the bump recipe.
+        cardano-node-leios = pkgs.callPackage ./nix/cardano-node-leios.nix { };
+
         cardano-node-bin = pkgs.stdenvNoCC.mkDerivation {
           pname = "cardano-node-bin";
           version = cardanoNodeVersion;
@@ -130,9 +136,11 @@
         };
       in
       {
-        packages = lib.optionalAttrs (cardanoNodeAssets ? ${system}) {
-          inherit cardano-node-bin;
-        };
+        packages =
+          lib.optionalAttrs (cardanoNodeAssets ? ${system}) { inherit cardano-node-bin; }
+          // lib.optionalAttrs (lib.elem system cardano-node-leios.meta.platforms) {
+            inherit cardano-node-leios;
+          };
 
         devShells.default = pkgs.mkShell {
           # Tools on PATH.
@@ -149,7 +157,10 @@
 
             # --- Cardano ---
           ]
-          ++ lib.optional (cardanoNodeAssets ? ${system}) cardano-node-bin # cardano-cli for building and inspecting txs by hand and for devnet setup; cardano-node for local devnets
+          # Leios-prototype (Musashi, Dijkstra era) cardano-cli and cardano-node:
+          # txflow chain contexts (`cardano-cli dijkstra query …`), smoke-test
+          # submission, keys. Validate: `cardano-cli --version` shows rev 7b8ca5a.
+          ++ lib.optional (lib.elem system cardano-node-leios.meta.platforms) cardano-node-leios
           ++ [
             # --- db-sync extraction and data work ---
             pkgs.postgresql # psql client for running sql/ queries against cardano-db-sync

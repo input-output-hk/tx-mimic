@@ -47,6 +47,7 @@ renderReport table timing durMs plan =
         , kv 2 "cleanup_transactions" (intDec (psCleanupTxs s))
         , kv 2 "cleanup_levels" (intDec (psCleanupLevels s))
         , kv 2 "unpadded_transactions" (intDec (psUnpadded s))
+        , kv 2 "metadata_capped_transactions" (intDec (psMetadataCapped s))
         , "fidelity:\n"
         , "  # weighted table mean vs mean over the planned workload\n"
         , foldMap meanLine meanColumns
@@ -76,15 +77,17 @@ renderReport table timing durMs plan =
         , ("has_validity_start", srHasValidityStart)
         , ("n_outputs_inline_datum", srOutputsInlineDatum)
         ]
+    datumsUnrealized = [("n_outputs_inline_datum", srOutputsInlineDatum) | sum (map ptInlineDatums txs) == 0]
     unrealized =
-        [ ("n_script_inputs", srScriptInputs)
-        , ("n_outputs_script_address", srOutputsScriptAddress)
-        , ("n_outputs_with_assets", srOutputsWithAssets)
-        , ("n_mint_entries", srMintEntries)
-        , ("n_ref_scripts", srRefScripts)
-        , ("n_reference_inputs_datum_only", srRefInputsDatumOnly)
-        , ("witness_script_bytes", srWitnessScriptBytes)
-        ]
+        datumsUnrealized
+            ++ [ ("n_script_inputs", srScriptInputs)
+               , ("n_outputs_script_address", srOutputsScriptAddress)
+               , ("n_outputs_with_assets", srOutputsWithAssets)
+               , ("n_mint_entries", srMintEntries)
+               , ("n_ref_scripts", srRefScripts)
+               , ("n_reference_inputs_datum_only", srRefInputsDatumOnly)
+               , ("witness_script_bytes", srWitnessScriptBytes)
+               ]
     meanLine (name, f) =
         "  "
             <> string7 name

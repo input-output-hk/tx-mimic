@@ -73,11 +73,11 @@ renderSpec rc plan =
 
     workloadTx t =
         let row = ptRow t
-            nInline = fromIntegral (srOutputsInlineDatum row) :: Int
+            nInline = ptInlineDatums t
             outs = zipWith (output (ptPadBytes t) nInline) [0 ..] (ptOutputs t)
             meta
-                | srMetadataBytes row > 0 =
-                    ", metadata: { " <> intDec metadataLabel <> ": " <> list (map quotedB (metadataItems (srMetadataBytes row))) <> " }"
+                | ptMetadataBytes t > 0 =
+                    ", metadata: { " <> intDec metadataLabel <> ": " <> list (map quotedB (metadataItems (ptMetadataBytes t))) <> " }"
                 | otherwise = ""
             validity = if srHasValidityStart row > 0 then ", validity: { from: 0 }" else ""
          in "  "

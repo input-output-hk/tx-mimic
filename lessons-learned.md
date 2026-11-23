@@ -6,6 +6,27 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ## 2026-11-23
 
+### txflow: the specification is ahead of the code; test against the binary, not the spec
+
+txflow's `specs/data-model.md` (format version 0) describes features the code does not yet implement, and the code enforces limits the spec states in prose. Found by running `txflow check` and `materialise` on txgen plans (vendor/txflow at `5c0b0c2`):
+- **No `datum` on outputs.** `crates/txflow-core/src/ir.rs` rejects unknown fields ("No datums"), although the spec lists `datum`.
+- **No `validators`.** The spec itself marks them "not built yet" (§3); only the burner (`cost`) exists.
+- **Metadata capped at 8,192 encoded bytes per transaction**, which is txflow's own rule, not the ledger's.
+- **Schedule offsets capped at one hour** (`MAX_OFFSET_MS`, spec §5), and **200,000 sends per schedule** (code only).
+- **`pad_bytes` overshoots its target by up to 70 bytes**, because padding goes in 64-byte metadata chunks. A target near `maxTxSize` fails materialise with "exceeds the maximum transaction size".
+- **`pad_bytes` must exceed the transaction's natural size**, or materialise rejects it.
+- **No submission command.** The CLI has `check`, `expand` and `materialise`; submission lives in txflow's site and relay bridge.
+
+Fixes are in [design-history.md](design-history.md) D16. Validation: `bash scripts/txflow-offline-check.sh PLAN.yaml`.
+
+### txflow's built transaction sizes follow a simple linear model
+
+For phase-1 transactions (one key, enterprise addresses), txflow's built size before padding is 227.1 + 36.1 × inputs + 39.0 × outputs + 6.2 × [validity start] + 1.011 × metadata bytes + 5.9 × [has metadata], with every residual within 2.6 bytes (106 transactions). The first guess (70 bytes per output, assuming Shelley base addresses) overestimated a 61-output transaction by 1,986 bytes. Calibrate size models against the builder you will actually use. The rounded-up model is `naturalSizeEstimate` in [src/Leios/TxGen/Plan.hs](src/Leios/TxGen/Plan.hs).
+
+### Patching a submodule: change a scratch clone, export with format-patch
+
+Edit a clone of the submodule (never the submodule itself), run the upstream project's own CI checks there (for txflow: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --no-fail-fast`), commit with a neutral author and no trailers, `git format-patch` into `patches/txflow/`, then `bash scripts/apply-txflow-patches.sh`. Sharing `CARGO_TARGET_DIR` with `vendor/txflow/target` avoids a second full build. A raised limit can break a test that exercises the limit: raising `MAX_SENDS` made txflow's cap test allocate 10 million sends, so that change was dropped.
+
 ### db-sync queries: aggregate child tables by per-transaction lookup, never by CTE join over the whole table
 
 **Symptom.** A query sampling 5,000 transactions and aggregating their inputs and outputs in CTEs (`WHERE tx_in_id IN (SELECT id FROM sample) GROUP BY …`, then joined) failed with `invalid page in block … of relation …` on a corrupt `tx_out` page that no sampled transaction used. An earlier all-in-one `EXISTS` query also timed out at 5 minutes on one epoch.

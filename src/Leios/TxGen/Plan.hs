@@ -54,7 +54,19 @@ data PlanConfig = PlanConfig
     , pcPadMarginBytes :: !Int64
     -- ^ pad only when the target exceeds the natural-size estimate by this much
     , pcMaxTxSize :: !Int64
+    , pcPadOvershootBytes :: !Int64
+    {- ^ txflow pads in 64-byte metadata chunks and so overshoots a target (by up
+    to 70 bytes, measured 2026-11-23); padding targets are capped this far below
+    'pcMaxTxSize' so the built transaction stays within it
+    -}
+    , pcInlineDatums :: !Bool
+    , pcMaxMetadataBytes :: !Int64
+    {- ^ metadata beyond this moves into padding (txflow's code caps metadata at
+    8192 encoded bytes; padding is also auxiliary data, so the size is unchanged)
+    -}
     }
+    -- \^ emit inline datums (txflow's IR does not implement @datum@ yet; off by default)
+
     deriving (Eq, Show)
 
 defaultPlanConfig :: PlanConfig
@@ -66,8 +78,11 @@ defaultPlanConfig =
         , pcMinUtxoUpperBound = 2000000
         , pcCleanupDelayMs = 120000
         , pcCleanupBatch = 100
-        , pcPadMarginBytes = 64
+        , pcPadMarginBytes = 16
         , pcMaxTxSize = 16384
+        , pcPadOvershootBytes = 80
+        , pcInlineDatums = False
+        , pcMaxMetadataBytes = 8000
         }
 
 data Ref
@@ -89,6 +104,11 @@ data PlannedTx = PlannedTx
     , ptDepth :: !Int
     , ptOutputs :: ![OutValue]
     , ptPadBytes :: !(Maybe Int64)
+    , ptInlineDatums :: !Int
+    , ptMetadataBytes :: !Int64
+    {- ^ metadata emitted (the row's, capped at 'pcMaxMetadataBytes')
+    ^ outputs (the first ones) given an inline datum
+    -}
     }
     deriving (Eq, Show)
 
@@ -121,22 +141,33 @@ data PlanStats = PlanStats
     , psCleanupTxs :: !Int
     , psCleanupLevels :: !Int
     , psUnpadded :: !Int
-    -- ^ transactions whose size target is not above the natural-size estimate
+    , psMetadataCapped :: !Int
+    {- ^ transactions whose metadata exceeded 'pcMaxMetadataBytes' (the rest is padding)
+    ^ transactions whose size target is not above the natural-size estimate
+    -}
     }
     deriving (Eq, Show)
 
-{- | Conservative estimate of a phase-1 transaction's serialized size before
-padding: one signature (all wallets bind to one key), Shelley addresses,
-metadata as planned.
+{- | Estimate of a phase-1 transaction's serialized size before padding, as
+txflow materialises it (one signature, enterprise addresses, metadata as
+planned).
+
+Calibrated 2026-11-23 against 106 unpadded transactions that txflow
+@materialise@ built (vendor/txflow at 5c0b0c2; journal/2026-11.md): least
+squares gave @227.1 + 36.1 in + 39.0 out + 6.2 validity + 1.011 md + 5.9 [md > 0]@
+with every residual within 2.6 bytes. Coefficients are rounded up so the
+estimate errs high, then 'pcPadMarginBytes' keeps padding targets clear of it:
+txflow rejects a @pad_bytes@ that does not exceed the natural size. The
+inline-datum term is not calibrated (txflow has no datums yet).
 -}
-naturalSizeEstimate :: ShapeRow -> Int64
-naturalSizeEstimate r =
-    160
-        + 40 * srInputs r
-        + 70 * srOutputs r
-        + 40 * srOutputsInlineDatum r
-        + (if srMetadataBytes r > 0 then srMetadataBytes r + 40 else 0)
-        + 10 * srHasValidityStart r
+naturalSizeEstimate :: Bool -> Int64 -> ShapeRow -> Int64
+naturalSizeEstimate datums md r =
+    230
+        + 37 * srInputs r
+        + 40 * srOutputs r
+        + (if datums then 40 * srOutputsInlineDatum r else 0)
+        + (if md > 0 then md + md `div` 64 + 8 else 0)
+        + 7 * srHasValidityStart r
 
 data Avail = Avail {avReady :: !Int64, avDepth :: !Int, avRef :: !Ref}
 
@@ -179,11 +210,13 @@ planWorkload cfg durMs arrivals =
                 | c = Explicit (outNeed shares (Output i j))
                 | otherwise = MinValue
             row = preRow p
-            target = srSizeBytes row
+            target = min (srSizeBytes row) (pcMaxTxSize cfg - pcPadOvershootBytes cfg)
             pad
-                | target > naturalSizeEstimate row + pcPadMarginBytes cfg && target <= pcMaxTxSize cfg = Just target
+                | target > naturalSizeEstimate (pcInlineDatums cfg) md row + pcPadMarginBytes cfg = Just target
                 | otherwise = Nothing
-         in PlannedTx i (preTime p) row (preInputs p) (preDepth p) (zipWith value [0 ..] consumed) pad
+            datums = if pcInlineDatums cfg then fromIntegral (srOutputsInlineDatum row) else 0
+            md = min (pcMaxMetadataBytes cfg) (srMetadataBytes row)
+         in PlannedTx i (preTime p) row (preInputs p) (preDepth p) (zipWith value [0 ..] consumed) pad datums md
     leftovers =
         [Output (preIndex p) j | p <- pres, j <- [0 .. nOutputs p - 1], not (Map.member (Output (preIndex p) j) consumer)]
     lastTime = if null pres then 0 else preTime (last pres)
@@ -202,6 +235,7 @@ planWorkload cfg durMs arrivals =
             , psCleanupTxs = length cleanups
             , psCleanupLevels = if null cleanups then 0 else 1 + maximum (map ctLevel cleanups)
             , psUnpadded = length (filter (isNothing . ptPadBytes) txs)
+            , psMetadataCapped = length [() | t <- txs, ptMetadataBytes t < srMetadataBytes (ptRow t)]
             }
 
 allocate :: PlanConfig -> [(Int64, ShapeRow)] -> ([Pre], Int)

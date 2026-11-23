@@ -123,13 +123,14 @@ Invariants, each with its mechanism:
 6. **Network access is whatever the pod provides**; the TLS trust root is the bundled CA certificates (`SSL_CERT_FILE` is preset). `cabal update` and `cabal build` download from Hackage and CHaP into `$HOME/.cabal` (or `$HOME/.local/state/cabal`), which is writable; system package managers do not exist.
 7. **No container runtime inside the container.** Podman, image loading, and `podman kube play` are host-side.
 
-**Available in the dev shell** (the ledger with reasons is [flake.nix](flake.nix)): GHC 9.12.4, cabal, haskell-language-server, fourmolu, hlint, cabal-gild, ghcid; `cardano-cli` and `cardano-node` 11.1.3 release binaries (a mainnet release, not the Leios prototype); `psql`, `duckdb`, and Python with numpy/pandas/pyarrow/scipy/matplotlib for discovery-phase analysis; skopeo, yamllint, kubeconform; rustc, cargo, rustfmt, clippy, rust-analyzer (for txflow; added 2026-11-23, available after the next host-side regeneration); git, gh, jq, yq, curl, make, shellcheck, statix, deadnix, nixfmt.
+**Available in the dev shell** (the ledger with reasons is [flake.nix](flake.nix)): GHC 9.12.4, cabal, haskell-language-server, fourmolu, hlint, cabal-gild, ghcid; `cardano-cli` and `cardano-node` from the Leios-prototype release `rc-2026w45` for Musashi (D17; use `cardano-cli dijkstra …`, since `latest` is Conway; available after the next host-side regeneration; the mainnet 11.1.3 binaries are off PATH); `psql`, `duckdb`, and Python with numpy/pandas/pyarrow/scipy/matplotlib for discovery-phase analysis; skopeo, yamllint, kubeconform; rustc, cargo, rustfmt, clippy, rust-analyzer (for txflow; added 2026-11-23, available after the next host-side regeneration); git, gh, jq, yq, curl, make, shellcheck, statix, deadnix, nixfmt.
 
 Probe etiquette: probing an undocumented enforced limit once is legitimate; never re-probe one documented here, never attempt escalation, and never probe where success would itself be the damage (submitting txs to a shared network, writing to a shared database, posting externally).
 
 ## 🔒 Confidentiality and outward actions
 
 - db-sync credentials, signing keys, and testnet funding keys never enter git, logs, or chat transcripts. Keys used for testing are generated locally and git-ignored.
+- Musashi access (D17): the node socket Brian forwards is `musashi.socket` in the repository root (`export CARDANO_NODE_SOCKET_PATH=$PWD/musashi.socket`, `--testnet-magic 164`); the run's payment key, verification key and address are in `keys/musashi-payment.{skey,vkey,address}`. Both are git-ignored. The address is public; never print or copy the `.skey`. Querying through the socket is fine; submitting still needs Brian's approval for each run.
 - Do not submit transactions to any shared network (mainnet, preview, preprod, a shared Leios testnet) without Brian's approval for that specific run. Local devnets are fine.
 - Do not publish artifacts, gists, hosted pages, issues, or pull requests unless Brian asks in that instance. Approval for one is not approval for the next.
 
