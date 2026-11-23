@@ -65,8 +65,8 @@ Create a directory when its first real file arrives; do not scaffold empty ones.
 - `lessons-learned.md` — resolved gotchas, false starts, and fixes. Append-only; correct with a dated note.
 - `journal/` — dated, low-friction log of what was done and observed, one file per month (`journal/YYYY-MM.md`), newest first. Append-only. This is the intake for status reporting.
 - `facts.md` — canonical constants: pinned versions, network magic numbers, protocol parameters relied on, table schema version. Cite from here instead of repeating values.
-- `sql/` — db-sync extraction queries, one file per table, each with a header comment stating what it extracts and which db-sync schema version it targets.
-- `data/` — extracted characteristics tables with provenance sidecars. Large tables may live outside git; decide before committing the first one.
+- `sql/` — db-sync extraction query templates (`*.sql.in`), one per table, each with a header comment stating what it extracts and which db-sync schema version it targets. `scripts/` holds the bash scripts that render and run them (`bash scripts/extract-tx-shape.sh …`).
+- `data/` — extracted characteristics tables (`*.tsv.gz`) with YAML provenance sidecars. Small datasets are committed, starting with the 5,000-transaction proof-of-concept sample in `data/poc/` (about 240 KB; Brian, 2026-11-23). Ask before committing a large extract.
 - `txgen.cabal`, `cabal.project`, `src/`, `app/`, `test/` — the Haskell package.
 - `deploy/` — the Podman kube file and example configuration.
 
@@ -87,7 +87,8 @@ Create a directory when its first real file arrives; do not scaffold empty ones.
 - Queries are read-only. Never run anything that writes to a db-sync database.
 - Connection details live in `dbsync.env` (git-ignored), created from [dbsync.env.example](dbsync.env.example) and loaded with `source dbsync.env`. It sets libpq variables (`PGHOST`, `PGDATABASE`, …) and `PGOPTIONS` that make every session read-only with a statement timeout. Never commit it, print `PGPASSWORD`, or copy credentials anywhere else.
 - Agents are authorized (Brian, 2026-11-23) to run read-only queries against the db-sync instance configured in `dbsync.env`.
-- Before running an expensive query against a shared db-sync instance, estimate its cost (`EXPLAIN`) and bound it by slot or epoch range; ask before running one that could take more than a few minutes.
+- Before running an expensive query, estimate its cost (`EXPLAIN`) and bound it by slot or epoch range. Queries may run up to **6 hours** each (Brian, 2026-11-23); run long ones in the background and set `SET statement_timeout = '6h'` explicitly in the script rather than relying on the session default.
+- ⚠️ **RISK: the configured db-sync role has INSERT, UPDATE, or DELETE rights on 75 of 79 public tables** (checked 2026-11-23). The read-only session default in `PGOPTIONS` is the only guard. Never open a `BEGIN READ WRITE` transaction to get a temporary table; use `WITH … AS MATERIALIZED` instead.
 
 ### Nix, image, and deployment
 

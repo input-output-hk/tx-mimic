@@ -20,3 +20,6 @@ dbsync.env
 # Python exploration
 __pycache__/
 .ipynb_checkpoints/
+
+# Partial output left by an interrupted scripts/extract-tx-shape.sh run.
+.tx_shape.*.tsv
