@@ -1,0 +1,94 @@
+-- onchain_shape — per-transaction shape of a txgen run as included on chain
+--
+-- One row per transaction of a txflow manifest that db-sync has indexed, with
+-- the characteristics the fidelity check compares against the shape table
+-- (design-history.md D18), measured from the chain instead of from the plan.
+-- Written for the Musashi db-sync (schema_version 16.61, checked 2026-11-24);
+-- it uses only long-standing db-sync tables, so it should work on mainnet-era
+-- schemas too.
+--
+-- Template placeholder, substituted by scripts/onchain-shape.sh:
+--   @TX_HASHES@  comma-separated (decode('<hex>','hex')) rows, one per transaction
+--
+-- Performance. Each child table is aggregated once, restricted to the
+-- transactions' ids, and then joined (lessons-learned.md, "db-sync queries").
+-- redeemer.tx_id and reference_tx_in.tx_in_id have no index on the instances
+-- seen so far, so per-transaction lookups on them time out. 10,000
+-- transactions take about 5 s.
+--
+-- Joins to watch: reference_tx_in.tx_out_id is the id of the transaction that
+-- produced the referenced output (like tx_in.tx_out_id), so the output is
+-- tx_out(tx_id = tx_out_id, index = tx_out_index), not tx_out.id = tx_out_id.
+--
+-- Columns, all integers in native units:
+--   size                   tx.size, serialized bytes (includes txflow's attribution metadata)
+--   n_inputs               spent inputs (tx_in; collateral is separate), including the burner's fuel input
+--   n_outputs              outputs (tx_out)
+--   n_outputs_with_assets  outputs holding at least one native asset
+--   n_asset_entries        (output, asset) entries over all outputs
+--   n_mint_entries         ma_tx_mint rows (mints and burns)
+--   metadata_bytes         sum of tx_metadata.bytes over labels
+--   has_validity_start     1 if tx.invalid_before is set
+--   n_redeemers            redeemer rows (one per burner run for txflow)
+--   exunits_mem            sum of redeemer.unit_mem
+--   exunits_steps          sum of redeemer.unit_steps
+--   n_reference_inputs     reference_tx_in rows
+--   n_ref_scripts          reference inputs whose output carries a reference script
+--   ref_script_bytes       sum of those scripts' script.bytes lengths
+
+with ours(hash) as (values
+@TX_HASHES@
+),
+ids as materialized (
+  select t.id, t.size, (t.invalid_before is not null)::int as has_validity_start
+  from tx t join ours on ours.hash = t.hash
+),
+i as (
+  select tx_in_id as id, count(*) as n from tx_in
+  where tx_in_id in (select id from ids) group by 1
+),
+o as (
+  select tx_id as id, count(*) as n from tx_out
+  where tx_id in (select id from ids) group by 1
+),
+ma as (
+  select o.tx_id as id, count(distinct o.id) as n_outputs, count(*) as n_entries
+  from tx_out o join ma_tx_out m on m.tx_out_id = o.id
+  where o.tx_id in (select id from ids) group by 1
+),
+mi as (
+  select tx_id as id, count(*) as n from ma_tx_mint
+  where tx_id in (select id from ids) group by 1
+),
+md as (
+  select tx_id as id, sum(length(bytes)) as bytes from tx_metadata
+  where tx_id in (select id from ids) group by 1
+),
+r as (
+  select tx_id as id, count(*) as n, sum(unit_mem) as mem, sum(unit_steps) as steps from redeemer
+  where tx_id in (select id from ids) group by 1
+),
+ri as (
+  select ri.tx_in_id as id, count(*) as n, count(sc.id) as n_scripts, sum(coalesce(length(sc.bytes), 0)) as script_bytes
+  from reference_tx_in ri
+  join tx_out ro on ro.tx_id = ri.tx_out_id and ro.index = ri.tx_out_index
+  left join script sc on sc.id = ro.reference_script_id
+  where ri.tx_in_id in (select id from ids) group by 1
+)
+select ids.size,
+  coalesce(i.n, 0) as n_inputs,
+  coalesce(o.n, 0) as n_outputs,
+  coalesce(ma.n_outputs, 0) as n_outputs_with_assets,
+  coalesce(ma.n_entries, 0) as n_asset_entries,
+  coalesce(mi.n, 0) as n_mint_entries,
+  coalesce(md.bytes, 0) as metadata_bytes,
+  ids.has_validity_start,
+  coalesce(r.n, 0) as n_redeemers,
+  coalesce(r.mem, 0) as exunits_mem,
+  coalesce(r.steps, 0) as exunits_steps,
+  coalesce(ri.n, 0) as n_reference_inputs,
+  coalesce(ri.n_scripts, 0) as n_ref_scripts,
+  coalesce(ri.script_bytes, 0) as ref_script_bytes
+from ids
+left join i using (id) left join o using (id) left join ma using (id) left join mi using (id)
+left join md using (id) left join r using (id) left join ri using (id);

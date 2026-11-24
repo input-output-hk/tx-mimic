@@ -28,3 +28,14 @@ Run each with `python3 -I analysis/<script> analysis/data/blocks_596_668.tsv.gz`
 | [utxo_plan.py](utxo_plan.py) | Pre-run UTxO planning: up-front funding and chain depth by lag and routing policy (input: `data/poc/tx_shape.tsv.gz`) | "Pre-run UTxO planning experiment" |
 
 Runtimes are about 10–25 s each.
+
+## On-chain shape of a run
+
+[compare_onchain_shape.py](compare_onchain_shape.py) compares a run's transactions, as db-sync recorded them on chain, with the shape table (weighted). It is called by [scripts/onchain-shape.sh](../scripts/onchain-shape.sh), which renders [sql/onchain_shape.sql.in](../sql/onchain_shape.sql.in) from a txflow manifest:
+
+```bash
+source musashi-dbsync.env
+bash scripts/onchain-shape.sh runs/RUN/manifest.json runs/RUN/onchain-shape.tsv
+```
+
+The first comparison (`batch-20261123b`, 2026-11-24) is in [journal/2026-11.md](../journal/2026-11.md). Known differences for txflow runs: about 75 bytes of attribution metadata per transaction, and one script input per Plutus transaction (design-history.md D18, D22).

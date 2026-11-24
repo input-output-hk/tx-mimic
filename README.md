@@ -77,6 +77,8 @@ COUNT=300 DURATION=10m ALLOW_FIDELITY_FAIL=1 bash scripts/run-batch.sh smoke
 
 It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cli`, `jq`, `cabal` and the txflow binary (built with cargo if missing). The script header documents its settings: `COUNT` (10000), `DURATION` (1h), `LAG` (300s), `SEED`, `MAX_FEES_TADA` (9000), `DRY_RUN=1` (stop before submitting), `SKIP_SWEEP=1` and `CABAL_BUILDDIR`. The steps are also separate scripts: [scripts/musashi-context.sh](scripts/musashi-context.sh), [scripts/submit-manifest.sh](scripts/submit-manifest.sh), [scripts/check-inclusion.sh](scripts/check-inclusion.sh) and [scripts/sweep-run.sh](scripts/sweep-run.sh).
 
+After a run, `source musashi-dbsync.env` (read-only) and `bash scripts/onchain-shape.sh runs/RUN/manifest.json runs/RUN/onchain-shape.tsv` compare the transactions as included on chain with the shape table ([sql/onchain_shape.sql.in](sql/onchain_shape.sql.in)).
+
 Outside the agent container, run it inside `nix develop` with `CABAL_BUILDDIR=dist-host`, so cabal's absolute paths do not clash with the container's `dist-newstyle`. On a machine that has not built the project before, run `cabal update` once first; the package index is per user, and `cabal.project` pins its `index-state`.
 
 ## Inputs
