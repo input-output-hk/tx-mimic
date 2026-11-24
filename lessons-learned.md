@@ -4,6 +4,16 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ---
 
+## 2026-11-24
+
+### Haskell's `showFFloat` and Rust's `{:.N}` round differently
+
+🤖 Found while porting txgen to Rust (D24). Rust's `format!("{x:.4}")` rounds the exact binary value. Haskell's `showFFloat (Just 4) x` takes the shortest decimal that reads back as `x` and rounds that, with a tie going to the even digit (GHC's `roundTo`). It also keeps the minus sign of a negative value that rounds to zero (`-0.0000`). So 58.84175 prints as 58.8418 in Haskell and 58.8417 in Rust, while 2.75485 prints as 2.7548 in both. A port whose output must match byte for byte needs its own formatter (`crates/txgen/src/fixed.rs`). With Rust's default formatting, 1 of the 71 comparison cases differed (the 40,000-transaction plan). With a half-up formatter, the first fix tried, 15 differed. Only ties-to-even on the shortest decimal matched all 71.
+
+### Compare stdout and stderr separately when diffing two programs
+
+🤖 Capturing `prog > out 2>&1` for two implementations made identical reports look different: the stderr status line interleaved with stdout at a different byte offset in each run. Redirect each stream to its own file and compare them separately.
+
 ## 2026-11-23
 
 ### Never edit a bash script while it runs: bash reads the file as it goes

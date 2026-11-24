@@ -18,14 +18,14 @@
 #                  (AGENTS.md: runs under 10,000 tADA unrecovered need no extra approval)
 #   SHAPE [data/poc/tx_shape.tsv.gz]  TIMING [data/poc/timing.yaml]
 #   TXFLOW [vendor/txflow/target/release/txflow]  built with cargo if it does not run
-#   CABAL_BUILDDIR  cabal --builddir for txgen; set it (e.g. dist-host) when
-#                  running outside the agent container, so the two sides do not share
-#                  dist-newstyle (its paths are absolute; AGENTS.md, container limits 4)
+#   TXGEN [$CARGO_TARGET_DIR or target, /release/txgen]  txgen (Rust; D24), built with
+#                  cargo before every run (a no-op when it is up to date)
 #   CARDANO_NODE_SOCKET_PATH [./musashi.socket]
-#   SUBMITTER [cli]  `cli`: scripts/submit-manifest.sh (cardano-cli per transaction);
-#                  `txflow`: `txflow fund` and `txflow replay` over N2C (D23), which
-#                  needs a txflow built with patches/txflow/0002; the plan's releases
-#                  are then `via: n2c`. Either way at most 8 connections to the node.
+#   SUBMITTER [txflow]  `txflow`: `txflow fund` and `txflow replay` over N2C (D23),
+#                  which needs a txflow built with patches/txflow/0002; the plan's
+#                  releases are then `via: n2c`. `cli`: scripts/submit-manifest.sh
+#                  (cardano-cli per transaction), the earlier default. Either way at
+#                  most 8 connections to the node.
 #   REPLAY_CONNECTIONS [4]  submitting connections for SUBMITTER=txflow (1-7)
 #   SKIP_SWEEP=1   leave the funds at the run address
 #   DRY_RUN=1      stop after step 4: nothing is submitted
@@ -73,7 +73,7 @@ SHAPE="${SHAPE:-data/poc/tx_shape.tsv.gz}"
 TIMING="${TIMING:-data/poc/timing.yaml}"
 TXFLOW="${TXFLOW:-$REPO_ROOT/vendor/txflow/target/release/txflow}"
 SETTLE_TRIES="${SETTLE_TRIES:-6}"
-SUBMITTER="${SUBMITTER:-cli}"
+SUBMITTER="${SUBMITTER:-txflow}"
 REPLAY_CONNECTIONS="${REPLAY_CONNECTIONS:-4}"
 [[ "$SUBMITTER" == cli || "$SUBMITTER" == txflow ]] || { echo "SUBMITTER is cli or txflow" >&2; exit 2; }
 export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.socket}"
@@ -108,7 +108,7 @@ submit_with_txflow() {
 }
 
 # 0. Preflight: tools, socket, keys, a fresh run directory.
-for tool in cardano-cli jq cabal git awk; do
+for tool in cardano-cli jq cargo git awk; do
   command -v "$tool" > /dev/null || { echo "$tool not on PATH (run inside nix develop)" >&2; exit 1; }
 done
 [[ -S "$CARDANO_NODE_SOCKET_PATH" ]] || { echo "no node socket at $CARDANO_NODE_SOCKET_PATH" >&2; exit 1; }
@@ -117,13 +117,10 @@ done
 git check-ignore -q "$RUN_DIR/run.skey" || { echo "$RUN_DIR is not git-ignored; refusing" >&2; exit 1; }
 
 say "building txgen"
-builddir=()
-[[ -n "${CABAL_BUILDDIR:-}" ]] && builddir=(--builddir "$CABAL_BUILDDIR")
-cabal build -v0 "${builddir[@]}" exe:txgen || {
-  echo "txgen did not build. First run on this machine? Run 'cabal update' once (the index is per user)," >&2
-  echo "and outside the agent container set CABAL_BUILDDIR=dist-host." >&2
-  exit 1; }
-TXGEN="$(cabal list-bin -v0 "${builddir[@]}" exe:txgen)"
+if [[ -z "${TXGEN:-}" ]]; then
+  cargo build --release --quiet -p txgen || { echo "txgen did not build" >&2; exit 1; }
+  TXGEN="${CARGO_TARGET_DIR:-$REPO_ROOT/target}/release/txgen"
+fi
 if ! "$TXFLOW" --help > /dev/null 2>&1; then
   say "building txflow"
   bash scripts/apply-txflow-patches.sh

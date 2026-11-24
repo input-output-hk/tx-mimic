@@ -45,3 +45,7 @@ musashi.socket
 
 # Rust build output of spikes (spikes/*/target).
 /spikes/*/target/
+
+# Rust build output (cargo, design-history.md D24).
+/target/
+/target-host/

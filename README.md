@@ -6,17 +6,19 @@ Status: **phase 3** (D22): ADA, native assets (D20), Plutus execution through tx
 
 ## Usage
 
-Build and test inside the Nix dev shell ([flake.nix](flake.nix)):
+`txgen` is Rust, in [crates/txgen](crates/txgen) (D24). Build and test it inside the Nix dev shell ([flake.nix](flake.nix)):
 
 ```bash
-cabal build all
-cabal test
+cargo build --release -p txgen      # target/release/txgen
+cargo test -p txgen
 ```
+
+The original Haskell implementation (`src/`, `app/`, `test/`, built with `cabal build all`) remains as a reference until it is retired. For the same inputs and seed it writes byte-identical plans and reports (journal, 2026-11-24).
 
 Plan 10,000 transactions over one hour from the proof-of-concept inputs in [data/poc/](data/poc/README.md):
 
 ```bash
-cabal run txgen -- plan \
+target/release/txgen plan \
   --shape data/poc/tx_shape.tsv.gz --timing data/poc/timing.yaml \
   --count 10000 --duration 1h --seed 42 --start-hour-utc 15 \
   --out run.yaml
@@ -49,7 +51,7 @@ The same seed and inputs give a byte-identical plan.
 Check a plan's fidelity to its inputs (design-history D18). This uses the same inputs as `plan`, adds txflow's built sizes with `--manifest`, and exits with status 1 on fail:
 
 ```bash
-cabal run txgen -- check \
+target/release/txgen check \
   --shape data/poc/tx_shape.tsv.gz --timing data/poc/timing.yaml \
   --count 10000 --duration 1h --seed 42 --start-hour-utc 15 \
   [--manifest run.manifest.json]
@@ -75,15 +77,15 @@ bash scripts/run-batch.sh batch10k-a            # runs/YYYY-MM-DD-batch10k-a/
 COUNT=300 DURATION=10m ALLOW_FIDELITY_FAIL=1 bash scripts/run-batch.sh smoke
 ```
 
-It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cli`, `jq`, `cabal` and the txflow binary (built with cargo if missing). The script header documents its settings: `COUNT` (10000), `DURATION` (1h), `LAG` (300s), `SEED`, `MAX_FEES_TADA` (9000), `DRY_RUN=1` (stop before submitting), `SKIP_SWEEP=1` and `CABAL_BUILDDIR`. The steps are also separate scripts: [scripts/musashi-context.sh](scripts/musashi-context.sh), [scripts/submit-manifest.sh](scripts/submit-manifest.sh), [scripts/check-inclusion.sh](scripts/check-inclusion.sh) and [scripts/sweep-run.sh](scripts/sweep-run.sh).
+It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cli`, `jq` and `cargo`: it builds `txgen` with cargo before each run, and the txflow binary if it is missing. The script header documents its settings: `COUNT` (10000), `DURATION` (1h), `LAG` (300s), `SEED`, `MAX_FEES_TADA` (9000), `DRY_RUN=1` (stop before submitting), `SKIP_SWEEP=1` and `TXGEN`. The steps are also separate scripts: [scripts/musashi-context.sh](scripts/musashi-context.sh), [scripts/submit-manifest.sh](scripts/submit-manifest.sh), [scripts/check-inclusion.sh](scripts/check-inclusion.sh) and [scripts/sweep-run.sh](scripts/sweep-run.sh).
 
-**Submitter.** By default each transaction goes through `cardano-cli` ([scripts/submit-manifest.sh](scripts/submit-manifest.sh), at most 8 calls at once: `NODE_SLOTS`). `SUBMITTER=txflow` uses txflow's own `fund` and `replay` over N2C instead ([design-history.md](design-history.md) D23; [patches/txflow/0002](patches/txflow/0002-Add-fund-and-replay-over-N2C-LocalTxSubmission.patch), applied by `bash scripts/apply-txflow-patches.sh`). That submitter keeps 4 long-lived connections plus one observer (`REPLAY_CONNECTIONS`), refuses to start while the node's mempool is over 90% full, and writes `log/events.jsonl` and `log/results.json`, plus `log/submissions.tsv` in the same format as the `cardano-cli` path. `txflow mempool` (patch 0003) logs the node's mempool size, and optionally a census of whose transactions are in it, over one connection: for example `vendor/txflow/target/release/txflow mempool --socket musashi.socket --magic 164 --size 1300` for one sample before a run.
+**Submitter.** By default (`SUBMITTER=txflow`, since 2026-11-24) txflow's own `fund` and `replay` submit over N2C ([design-history.md](design-history.md) D23; [patches/txflow/0002](patches/txflow/0002-Add-fund-and-replay-over-N2C-LocalTxSubmission.patch), applied by `bash scripts/apply-txflow-patches.sh`). `SUBMITTER=cli` sends each transaction through `cardano-cli` instead ([scripts/submit-manifest.sh](scripts/submit-manifest.sh), at most 8 calls at once: `NODE_SLOTS`). The txflow submitter keeps 4 long-lived connections plus one observer (`REPLAY_CONNECTIONS`), refuses to start while the node's mempool is over 90% full, and writes `log/events.jsonl` and `log/results.json`, plus `log/submissions.tsv` in the same format as the `cardano-cli` path. `txflow mempool` (patch 0003) logs the node's mempool size, and optionally a census of whose transactions are in it, over one connection: for example `vendor/txflow/target/release/txflow mempool --socket musashi.socket --magic 164 --size 1300` for one sample before a run.
 
 After a run, `source musashi-dbsync.env` (read-only) and `bash scripts/onchain-shape.sh runs/RUN/manifest.json runs/RUN/onchain-shape.tsv` compare the transactions as included on chain with the shape table ([sql/onchain_shape.sql.in](sql/onchain_shape.sql.in)).
 
 `bash scripts/onchain-timing.sh runs/RUN` does the same for timing: it follows each workload transaction from its scheduled time to its submission and its block, and summarizes the gaps between blocks ([sql/onchain_inclusion.sql.in](sql/onchain_inclusion.sql.in), [sql/onchain_blocks.sql.in](sql/onchain_blocks.sql.in)).
 
-Outside the agent container, run it inside `nix develop` with `CABAL_BUILDDIR=dist-host`, so cabal's absolute paths do not clash with the container's `dist-newstyle`. On a machine that has not built the project before, run `cabal update` once first; the package index is per user, and `cabal.project` pins its `index-state`.
+Outside the agent container, run it inside `nix develop`. Cargo's build directory records absolute paths, so switching between the host and the container rebuilds `txgen` (a few seconds); `CARGO_TARGET_DIR=target-host` keeps the two apart.
 
 ## Inputs
 
