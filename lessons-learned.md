@@ -6,6 +6,10 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ## 2026-11-23
 
+### Never edit a bash script while it runs: bash reads the file as it goes
+
+`scripts/run-batch.sh` failed 20 minutes into a test batch with `syntax error near unexpected token ')'` at a line that parses fine (`bash -n` passes). bash reads a script from the file incrementally, by byte offset, as it executes. Inserting three lines earlier in the file during the run shifted the remaining text, so bash resumed mid-line. Steps 1–5 had already run, including submission. The fix: put the body in a `main` function and end with `main "$@"; exit`, so bash parses the whole file before running any of it. Until a script does that, do not edit it while any run of it is in progress, including one on the host.
+
 ### When another solver re-solves your target, plan a fixed point
 
 txgen picks burner execution units that txflow's burner can reach, but txflow's `Calibration::solve` starts again from the requested units. Rounding a target down to a reachable point can admit a cheaper solution: one row's point needed 3 hashes, but at the rounded-down memory 2 hashes also fit, so txflow measured 14k fewer steps than planned (27 of 3,387 runs). Re-applying the planner's solver until the point no longer moves fixed it (0 of 3,387). Test idempotence (`burnerCost (burnerCost x) == burnerCost x`) and confirm against the builder's measured values (the manifest's `cost.measured`).
