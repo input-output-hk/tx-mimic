@@ -45,6 +45,10 @@
 
 set -euo pipefail
 
+# The whole body is a function, so bash parses the file before running any of it:
+# editing the script during a run cannot change the run (lessons-learned.md).
+main() {
+
 if [[ $# -lt 1 || "$1" == -* ]]; then
   echo "usage: bash $0 NAME [extra txgen plan options ...]" >&2
   exit 2
@@ -174,3 +178,7 @@ fi
   fi
 } | tee "$RUN_DIR/summary.txt" >&2
 say "done"
+}
+
+main "$@"
+exit
