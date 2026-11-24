@@ -40,6 +40,35 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 - **Pool size.** Throughput scales with connections up to 8 (25/s with 1, 181/s with 8, latency unchanged) and fails at 16. The client should use a small pool (≤ 8), assigning each dependency chain to one connection.
 - **Implication.** The client needs its own CBOR in three places, all small: Dijkstra reject reasons, `HasTx`, and the UTxO reply's keys. The rest of Pallas's N2C stack (multiplexer, handshake, LocalTxSubmission, LocalStateQuery framing) works unmodified.
 
+**Go-ahead and scope (Brian, 2026-11-23 evening Mountain Time).**
+- **Upstream.** Will (txflow) is fine with an N2C client on Pallas. It is a second, optional submission method: txflow's existing route stays.
+- **First version:**
+  - `fund`, and `replay` over N2C LocalTxSubmission;
+  - a pool of at most 8 connections, each dependency chain kept on one connection;
+  - inclusion observed by polling the awaited outputs (`GetUTxOByTxIn`);
+  - outcomes limited to included, rejected (with reason) and not seen.
+  Classifying lost conflicts, orphans and lost references, and N2N submission, come later.
+- **Robust to a full mempool.** John's workload pauses periodically and will move to this client once it is in production. The client must nevertheless behave well when the mempool is full (`batch-lag60`, journal 2026-11-24):
+  - a bounded wait per submission;
+  - final rejections never hold a connection;
+  - setup transactions confirmed on chain before the workload is released;
+  - mempool size and capacity (LocalTxMonitor `GetSizes`) checked before starting and recorded with each outcome.
+- **Pool size and connection handling (Brian and 🤖, same evening).** The resets in `batch-lag60` came from the ssh socket forward failing to open new connections to the node's socket while the mempool was full, not from the node dropping established ones. Production runs on the node's own host, with no forward, but the client should handle dropped connections either way:
+  - default 4 connections, configurable up to 8 (4 gave 100 tx/s in the spike, against about 3 tx/s needed at 10k/1 h and 25–50 tx/s for John's load);
+  - connections opened one at a time, with backoff, and reopened the same way after a failure;
+  - a transaction in flight on a connection that dies is "unknown": the client checks for it (mempool `HasTx`, then its outputs) before resending.
+
+**Implemented (2026-11-24, 🤖).** [patches/txflow/0002](patches/txflow/0002-Add-fund-and-replay-over-N2C-LocalTxSubmission.patch) adds `txflow fund` and `txflow replay`. Its design note is `specs/replay-n2c.md` inside the patch, in txflow's own style, for Will's team.
+- **CI.** It passes txflow's CI checks (fmt, clippy `-D warnings`, 221 tests, 12 of them new).
+- **Delivery.**
+  - [scripts/run-batch.sh](scripts/run-batch.sh) uses it with `SUBMITTER=txflow`; `cli` stays the default.
+  - [scripts/submit-manifest.sh](scripts/submit-manifest.sh) now caps its own node calls at 8 (`NODE_SLOTS`, Brian's limit for every method).
+- **Deviations from the scope above, settled while building:**
+  - **One socket per run.** Several N2C targets would need one pool per node.
+  - **Missing inputs.** A rejection counts as one about missing inputs when any error names them: a missing input brings knock-on errors, such as value not conserved, with it.
+  - **Resends.** A transaction left unknown is sent again only after two polls find it in neither the mempool nor the chain.
+  - **Time 0 is when the tip reaches the start slot**, as in `submit-manifest.sh`. The tip moves only with blocks, so time 0 can be up to one block interval late.
+
 ### D22 — Phase 3: Plutus cost through txflow's burner, a reference-input pool, plain stand-ins for datum outputs
 
 **Context.** txflow at our pin (`5c0b0c2`, unchanged upstream on 2026-11-23) builds three of the constructs phase 3 needs: a per-transaction script `cost`, which it realizes as a run of its burner script; `reference_script: { bytes: N }` on outputs; and `reference_inputs`. It has no `datum` and no `validators`, and outputs can only go to wallets, not to script addresses.

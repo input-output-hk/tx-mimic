@@ -17,7 +17,9 @@
 #    background, at most CONCURRENCY (default 128, counting transactions that
 #    are waiting to retry) at once: one call through the
 #    forwarded socket takes about 0.5 s, more than the gap between arrivals in a
-#    burst. Concurrent submissions can reach the node out of order, which is
+#    burst. Every call to the node (submit or query) takes one of NODE_SLOTS
+#    slots (default and maximum 8; AGENTS.md), so at most 8 connections to the
+#    node are open at once, however many jobs are waiting. Concurrent submissions can reach the node out of order, which is
 #    safe for txgen plans: a child is scheduled at least the plan's lag (60 s by
 #    default) after its parent.
 #
@@ -58,9 +60,11 @@ export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.
 [[ "$(jq -r .network_magic "$MANIFEST")" == "$MAGIC" ]] || { echo "manifest is not for magic $MAGIC" >&2; exit 1; }
 
 CONCURRENCY="${CONCURRENCY:-128}"
+NODE_SLOTS="${NODE_SLOTS:-8}"
+(( NODE_SLOTS >= 1 && NODE_SLOTS <= 8 )) || { echo "NODE_SLOTS must be 1..8 (AGENTS.md: at most 8 connections to a node)" >&2; exit 1; }
 RETRY_EVERY_S="${RETRY_EVERY_S:-10}"
 RETRY_FOR_S="${RETRY_FOR_S:-900}"
-mkdir -p "$LOG_DIR/tx"
+mkdir -p "$LOG_DIR/tx" "$LOG_DIR/slots"
 LOG="$LOG_DIR/submissions.tsv"
 printf 'name\ttx_id\tscheduled_ms\tfirst_ms\tlast_ms\tattempts\tresult\n' > "$LOG"
 
@@ -74,7 +78,23 @@ declare -A TXID
 while IFS=$'\t' read -r name txid; do TXID[$name]="$txid"; done < "$LOG_DIR/txids.tsv"
 echo "wrote ${#TXID[@]} envelopes" >&2
 
-cli() { cardano-cli dijkstra "$@" --testnet-magic "$MAGIC"; }
+# cli ARGS: one cardano-cli call, holding one of NODE_SLOTS lock files while it
+# runs (flock exits 75 only when the slot is busy), so at most NODE_SLOTS calls
+# reach the node at once.
+cli() {
+  local i rc
+  while :; do
+    for ((i = 0; i < NODE_SLOTS; i++)); do
+      if flock -n -E 75 "$LOG_DIR/slots/$i" cardano-cli dijkstra "$@" --testnet-magic "$MAGIC"; then
+        return 0
+      else
+        rc=$?
+      fi
+      (( rc == 75 )) || return "$rc"
+    done
+    sleep 0.05
+  done
+}
 now_ms() { date +%s%3N; }
 tip_slot() { cli query tip | jq -r .slot; }
 

@@ -24,6 +24,7 @@ $O "$CARDANO_NODE_SOCKET_PATH" 164 hastx TXID                  # TxMonitor HasTx
 $O "$CARDANO_NODE_SOCKET_PATH" 164 follow 600 TXID...          # mempool and UTxO#0 timeline, 500 ms polls
 $O "$CARDANO_NODE_SOCKET_PATH" 164 bench 8 7 TX_FILE...        # resubmit over 8 connections
 $O "$CARDANO_NODE_SOCKET_PATH" 164 mempool 240 15 MANIFEST...  # mempool census: ours / 1,300-byte / other
+$O "$CARDANO_NODE_SOCKET_PATH" 164 sizes 6000 2000             # mempool capacity, bytes, count (TSV, UTC ms), every 2,000 ms
 ```
 
 `bench` with transactions already on chain spends nothing; with new ones, it spends tADA.

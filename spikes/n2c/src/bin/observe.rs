@@ -108,6 +108,9 @@ enum Mon {
     ReplyHasTx(bool),
     NextTx,
     ReplyNextTx(Option<Vec<u8>>),
+    Sizes,
+    /// [capacity_in_bytes, size_in_bytes, number_of_txs, ...] as plain integers
+    ReplySizes(Vec<u64>),
 }
 
 impl minicbor::Encode<()> for Mon {
@@ -121,6 +124,9 @@ impl minicbor::Encode<()> for Mon {
             }
             Mon::NextTx => {
                 e.array(1)?.u16(5)?;
+            }
+            Mon::Sizes => {
+                e.array(1)?.u16(9)?;
             }
             Mon::HasTx(raw) => {
                 e.array(2)?.u16(7)?;
@@ -141,6 +147,18 @@ impl<'b> minicbor::Decode<'b, ()> for Mon {
                 Ok(Mon::Acquired)
             }
             8 => Ok(Mon::ReplyHasTx(d.bool()?)),
+            10 => {
+                // [10, [capacity, size, count]]; newer nodes may add fields, kept if integers.
+                let n = d.array()?.unwrap_or(0);
+                let mut v = Vec::new();
+                for _ in 0..n {
+                    match d.datatype()? {
+                        minicbor::data::Type::U8 | minicbor::data::Type::U16 | minicbor::data::Type::U32 | minicbor::data::Type::U64 => v.push(d.u64()?),
+                        _ => d.skip()?,
+                    }
+                }
+                Ok(Mon::ReplySizes(v))
+            }
             6 => {
                 if d.position() >= d.input().len() || d.datatype()? == minicbor::data::Type::Break {
                     return Ok(Mon::ReplyNextTx(None));
@@ -334,6 +352,7 @@ async fn main() {
         }
         "bench" => {
             let conns: usize = a[4].parse().unwrap();
+            assert!((1..=8).contains(&conns), "at most 8 connections to a node (AGENTS.md)");
             let era: u16 = a[5].parse().unwrap();
             let txs: Vec<Vec<u8>> = a[6..].iter().map(|p| read_tx(p)).collect();
             let mut handles = Vec::new();
@@ -427,6 +446,30 @@ async fn main() {
             let mut os: Vec<_> = other_sizes.into_iter().collect();
             os.sort_by(|x, y| y.1.cmp(&x.1));
             println!("  other, most common sizes (bytes: count): {:?}", &os[..os.len().min(15)]);
+        }
+        "sizes" => {
+            // sizes SECONDS INTERVAL_MS: mempool capacity, bytes and count, one line per poll
+            // (UTC ms since the epoch, then the reply's integers), for joining with a submission log.
+            let secs: u64 = a[4].parse().unwrap();
+            let every: u64 = a[5].parse().unwrap();
+            let mut c = connect(&socket, magic).await;
+            let mut mo = ChannelBuffer::new(c.mo.take().unwrap());
+            println!("utc_ms\tcapacity_bytes\tsize_bytes\tn_txs");
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_secs(secs) {
+                mo.send_msg_chunks(&Mon::Acquire).await.unwrap();
+                let _ = mo.recv_full_msg::<Mon>().await.unwrap();
+                mo.send_msg_chunks(&Mon::Sizes).await.unwrap();
+                let v = match mo.recv_full_msg::<Mon>().await.unwrap() {
+                    Mon::ReplySizes(v) => v,
+                    _ => panic!("unexpected reply"),
+                };
+                mo.send_msg_chunks(&Mon::Release).await.unwrap();
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+                let cols: Vec<String> = v.iter().map(|x| x.to_string()).collect();
+                println!("{now}\t{}", cols.join("\t"));
+                tokio::time::sleep(Duration::from_millis(every)).await;
+            }
         }
         _ => panic!("unknown mode {mode}"),
     }

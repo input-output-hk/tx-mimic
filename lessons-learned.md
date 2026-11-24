@@ -68,3 +68,7 @@ Edit a clone of the submodule (never the submodule itself), run the upstream pro
 ### GHC 9.12.4 panic building ghcide 2.13.0.0 (nixpkgs 26.05)
 
 GHC panics (`GHC/Core/Subst.hs:196`, implicit-parameter dictionaries `$dIP_*`) while compiling ghcide's profiling objects. Disabling library profiling for ghcide alone then breaks its reverse dependencies ("Perhaps you haven't installed the profiling libraries for package ghcide"). Fix: disable profiling for ghcide, hls-test-utils, and haskell-language-server together. Details and removal criteria are in the WORKAROUND comment in [flake.nix](flake.nix).
+
+### `pkill -f PATTERN` can kill the shell that runs it
+
+2026-11-24 (🤖). `pkill -f 'run-batch.sh batch-lag60'; …` inside a `bash -c` command killed that very shell, whose own command line contained the pattern, before it reached the remaining commands (exit 144). Fix: collect PIDs with `ps -eo pid,args | awk '/PATTERN/ && !/awk/ {print $1}'` and `kill` those, or use a pattern the shell's own command line does not contain (for example `pgrep -f '[r]un-batch.sh'`).

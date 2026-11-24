@@ -22,6 +22,11 @@
 #                  running outside the agent container, so the two sides do not share
 #                  dist-newstyle (its paths are absolute; AGENTS.md, container limits 4)
 #   CARDANO_NODE_SOCKET_PATH [./musashi.socket]
+#   SUBMITTER [cli]  `cli`: scripts/submit-manifest.sh (cardano-cli per transaction);
+#                  `txflow`: `txflow fund` and `txflow replay` over N2C (D23), which
+#                  needs a txflow built with patches/txflow/0002; the plan's releases
+#                  are then `via: n2c`. Either way at most 8 connections to the node.
+#   REPLAY_CONNECTIONS [4]  submitting connections for SUBMITTER=txflow (1-7)
 #   SKIP_SWEEP=1   leave the funds at the run address
 #   DRY_RUN=1      stop after step 4: nothing is submitted
 #   ALLOW_FIDELITY_FAIL=1  submit even if the fidelity check fails. Its bounds do
@@ -33,7 +38,7 @@
 #   2. plan         txgen plan, with --start-hour-utc set to the schedule's start
 #   3. materialise  txflow materialise
 #   4. check        txgen check --manifest (exit if fidelity fails), fee guard
-#   5. submit       scripts/submit-manifest.sh
+#   5. submit       scripts/submit-manifest.sh, or txflow fund + replay
 #   6. inclusion    scripts/check-inclusion.sh, repeated until every accepted
 #                   transaction is on chain (or SETTLE_TRIES [6] checks, 2 min apart)
 #   7. sweep        scripts/sweep-run.sh
@@ -68,11 +73,39 @@ SHAPE="${SHAPE:-data/poc/tx_shape.tsv.gz}"
 TIMING="${TIMING:-data/poc/timing.yaml}"
 TXFLOW="${TXFLOW:-$REPO_ROOT/vendor/txflow/target/release/txflow}"
 SETTLE_TRIES="${SETTLE_TRIES:-6}"
+SUBMITTER="${SUBMITTER:-cli}"
+REPLAY_CONNECTIONS="${REPLAY_CONNECTIONS:-4}"
+[[ "$SUBMITTER" == cli || "$SUBMITTER" == txflow ]] || { echo "SUBMITTER is cli or txflow" >&2; exit 2; }
 export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.socket}"
 RUN_DIR="runs/$(date +%Y-%m-%d)-$NAME"
 EXPERIMENT="leios-txgen-$NAME"
 
 say() { echo "== $(date -u +%H:%M:%SZ) $*" >&2; }
+
+# txflow fund, then replay (events and outcomes in RUN_DIR/log), then
+# log/submissions.tsv in submit-manifest.sh's format from the outcomes, so
+# that the inclusion check, the summary and scripts/onchain-timing.sh work
+# unchanged. Prints the "schedule started at" line onchain-timing.sh reads.
+submit_with_txflow() {
+  local log="$RUN_DIR/log" common
+  mkdir -p "$log"
+  common=(--manifest "$RUN_DIR/manifest.json" --context "$RUN_DIR/musashi-context.yaml" --socket "$CARDANO_NODE_SOCKET_PATH")
+  say "fund (txflow)"
+  "$TXFLOW" fund "$RUN_DIR/plan.yaml" "${common[@]}" --events "$log/fund-events.jsonl"
+  say "replay (txflow, $REPLAY_CONNECTIONS connections)"
+  local rc=0
+  "$TXFLOW" replay "$RUN_DIR/plan.yaml" "${common[@]}" --connections "$REPLAY_CONNECTIONS" \
+    --retry-missing-inputs 15m --events "$log/events.jsonl" --results "$log/results.json" || rc=$?
+  jq -r 'select(.event == "start") | "schedule started at \(.utc) (tip slot \(.tip_slot))"' "$log/events.jsonl" >&2
+  {
+    printf 'name\ttx_id\tscheduled_ms\tfirst_ms\tlast_ms\tattempts\tresult\n'
+    jq -r 'select(.event == "outcome") | [.tx, .tx_id, 0, 0, 0, .attempts, (if .outcome == "rejected" then "error: \(.reason)" else "ok" end)] | @tsv' "$log/fund-events.jsonl"
+    jq -r '.[] | [.tx, .tx_id, (.at_ms // 0), (.first_sent_ms // 0), (.last_sent_ms // 0), .attempts,
+                  (if .outcome == "included" or (.causes | index("accepted")) then "ok"
+                   else "error: \(.outcome) \(.causes | join(", ")) \(.reason // "")" end)] | @tsv' "$log/results.json"
+  } > "$log/submissions.tsv"
+  (( rc == 0 )) || { echo "txflow replay failed (exit $rc); see $log/events.jsonl" >&2; exit "$rc"; }
+}
 
 # 0. Preflight: tools, socket, keys, a fresh run directory.
 for tool in cardano-cli jq cabal git awk; do
@@ -97,6 +130,11 @@ if ! "$TXFLOW" --help > /dev/null 2>&1; then
   cargo build --release --quiet --manifest-path vendor/txflow/Cargo.toml
   TXFLOW="$REPO_ROOT/vendor/txflow/target/release/txflow"
 fi
+if [[ "$SUBMITTER" == txflow ]] && ! "$TXFLOW" replay --help > /dev/null 2>&1; then
+  echo "$TXFLOW has no replay: run bash scripts/apply-txflow-patches.sh, then" >&2
+  echo "cargo build --release --manifest-path vendor/txflow/Cargo.toml" >&2
+  exit 1
+fi
 mkdir -p "$RUN_DIR"
 exec > >(tee -a "$RUN_DIR/run-batch.log") 2>&1
 
@@ -111,7 +149,10 @@ START_HOUR="$(date -u -d "@$t_start" +'%H %M' | awk '{printf "%.4f", $1 + $2 / 6
 # 2. Plan.
 say "plan: $COUNT transactions over $DURATION, seed $SEED, lag $LAG, start hour $START_HOUR UTC"
 INPUTS=(--shape "$SHAPE" --timing "$TIMING" --count "$COUNT" --duration "$DURATION" --seed "$SEED" --lag "$LAG" --start-hour-utc "$START_HOUR" "${EXTRA[@]}")
-"$TXGEN" plan "${INPUTS[@]}" --experiment "$EXPERIMENT" --out "$RUN_DIR/plan.yaml"
+# The transport is a plan option only (`txgen check` does not take it).
+PLAN_ONLY=()
+[[ "$SUBMITTER" == txflow ]] && PLAN_ONLY=(--via n2c)
+"$TXGEN" plan "${INPUTS[@]}" "${PLAN_ONLY[@]}" --experiment "$EXPERIMENT" --out "$RUN_DIR/plan.yaml"
 
 # 3. Materialise (the context names its pparams file relative to itself).
 say "materialise"
@@ -132,7 +173,11 @@ say "$N_TXS transactions, fees $((FEES / 1000000)) tADA; schedule starts at $(da
 [[ "${DRY_RUN:-0}" == 1 ]] && { say "dry run: stopping before submission"; exit 0; }
 
 # 5. Submit.
-bash scripts/submit-manifest.sh "$RUN_DIR/plan.yaml" "$RUN_DIR/manifest.json" "$RUN_DIR/log"
+if [[ "$SUBMITTER" == txflow ]]; then
+  submit_with_txflow
+else
+  bash scripts/submit-manifest.sh "$RUN_DIR/plan.yaml" "$RUN_DIR/manifest.json" "$RUN_DIR/log"
+fi
 
 # 6. Inclusion, until every accepted transaction is on chain.
 missing=-1
