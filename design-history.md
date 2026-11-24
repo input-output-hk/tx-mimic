@@ -34,6 +34,12 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 - **Reject reasons.** Pallas 1.4.0's typed decoder stops at Conway (`ShelleyBasedEra` ends at 6), so a Dijkstra reject fails to decode. The spike reads rejects through `GenericClient<EraTx, RawReject>` with a raw-CBOR type. `AllInputsAreSpent` arrives as `[[7, [[3]]]]`, matching cardano-cli's `DijkstraApplyTxError (AllInputsAreSpent :| [])`.
 - **Consequence for the real client.** It needs a small decoder of its own for the reasons the retry policy acts on (`AllInputsAreSpent`, `BadInputsUTxO`), or a Pallas upgrade that knows Dijkstra.
 
+**Second spike (2026-11-24): observation and throughput.**
+- **UTxO lookups.** LocalStateQuery `GetUTxOByTxIn` (era 7) answers for 1 to 3,016 inputs in about 80 ms per acquire–query–release cycle. Inclusion can be observed by polling the outputs we wait for, without ChainSync or Leios block decoding.
+- **Mempool lookups.** LocalTxMonitor `HasTx` works only with the era-wrapped id `[7, txid]`. Pallas 1.4.0's typed call sends text, and the node drops the connection, so the client encodes it itself.
+- **Pool size.** Throughput scales with connections up to 8 (25/s with 1, 181/s with 8, latency unchanged) and fails at 16. The client should use a small pool (≤ 8), assigning each dependency chain to one connection.
+- **Implication.** The client needs its own CBOR in three places, all small: Dijkstra reject reasons, `HasTx`, and the UTxO reply's keys. The rest of Pallas's N2C stack (multiplexer, handshake, LocalTxSubmission, LocalStateQuery framing) works unmodified.
+
 ### D22 — Phase 3: Plutus cost through txflow's burner, a reference-input pool, plain stand-ins for datum outputs
 
 **Context.** txflow at our pin (`5c0b0c2`, unchanged upstream on 2026-11-23) builds three of the constructs phase 3 needs: a per-transaction script `cost`, which it realizes as a run of its burner script; `reference_script: { bytes: N }` on outputs; and `reference_inputs`. It has no `datum` and no `validators`, and outputs can only go to wallets, not to script addresses.
