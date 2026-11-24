@@ -6,6 +6,91 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-11-24
 
+### D25 — Packaging: two Nix-built images in one Podman pod; the node tracks the latest Musashi release; node state in an external volume
+
+**Decision (Brian, 2026-11-24, accepting 🤖's outline with two changes: no node logging modifications, and the latest weekly release).** Status: **proposed, not built.** It fills in the AGENTS.md deliverables (an Open Container Initiative (OCI) image built by Nix, and a Podman kube file).
+
+**Image technique.**
+- **Builder:** images are built as in [functionally/claude-env](https://github.com/functionally/claude-env): a `buildEnv` of the contents, a hand-written `/etc/passwd` and `/etc/group`, and a container that waits (`sleep infinity`) for `podman exec`.
+- **Two changes from claude-env:**
+  - `dockerTools.streamLayeredImage` instead of `buildLayeredImage`, so no image tarball is left in the Nix store. Load it with `$(nix build --print-out-paths .#image-txgen) | podman load`.
+  - Self-contained images. claude-env's PATH relies on the host's `/nix/store`, mounted into the container; ours must run on a machine without Nix, so nothing comes from host mounts.
+- **Both images:** `cacert` with `SSL_CERT_FILE` set, and OCI labels: source revision, txgen version, txflow revision and node release tag.
+- **Building:** host-side, since the agent container cannot build (AGENTS.md, container limits).
+
+**Image 1: `leios-txgen` (flake outputs).**
+- **`txgen`:** `rustPlatform.buildRustPackage` from `crates/txgen` and `Cargo.lock` (D24).
+- **`txflow`:** `buildRustPackage` from the `vendor/txflow` submodule, with `patches = [ ./patches/txflow/*.patch ]`. Nix applies our patches at build time, so the image never depends on the working-tree copy of the submodule.
+- **`cardano-cli`:** from `nix/cardano-node-leios.nix`, at the same release as the node image.
+- **`leios-txgen-scripts`:** `scripts/run-batch.sh` and the scripts it calls, plus the on-chain checks, wrapped with `writeShellApplication`. That pins their dependencies on PATH and runs shellcheck at build time. The dependencies:
+  - `jq`, `gawk`, `gnused` and `coreutils`;
+  - `util-linux` (`flock`);
+  - `python3` (`check-inclusion.sh` and the comparisons);
+  - `postgresql` (`psql`, for the on-chain checks).
+- **`leios-txgen-data`:** `data/poc/` (shape table, timing spec, provenance) and `data/musashi-pparams.json`, under `share/leios-txgen/data`.
+- **Script change needed first: a packaged mode.** The scripts assume a repository checkout. Packaged mode works like this:
+  - `SHAPE`, `TIMING`, `TXGEN` and `TXFLOW` default to the packaged data and binaries;
+  - new `RUNS_DIR` and `KEYS_DIR` settings default under `/work`;
+  - the `git check-ignore` guard, the `cargo` build and `apply-txflow-patches.sh` apply only inside a checkout.
+
+  Repository behavior does not change.
+
+**Image 2: `musashi-node`.**
+- **Binaries:** the prebuilt, musl-static `cardano-node` from the **latest official Musashi release tag** of input-output-hk/ouroboros-leios (`rc-2026wNN`, weekly; `rc-2026w47` on 2026-11-24). No node or tracing modifications (Brian).
+- **Network files:** Musashi's `config.json`, `topology.json`, the five genesis files (Byron, Shelley, Alonzo, Conway, Dijkstra) and `peer-snapshot.json`, from the Operations Book (`book.play.dev.cardano.org/environments-pre/leios/`). Each is fetched with a pinned hash and installed under `/config`. A mounted `/config` overrides them.
+- **Latest, yet reproducible:** a Nix build cannot ask GitHub for "latest" without becoming impure. So the tag stays pinned by hash in `nix/cardano-node-leios.nix`, and a new `scripts/bump-musashi-node.sh` moves the pin each week. It:
+  - finds the newest `rc-2026wNN` release;
+  - checks it against the network's `MinNodeVersion`;
+  - computes the tarball hashes and the `leios-prototype` revision (the recipe already in that file's header);
+  - refreshes the network files' hashes;
+  - prints a summary for the bump commit.
+
+  The same pin feeds the dev shell's `cardano-cli`, so the shell, the txgen image and the node image always run one release.
+- **This replaces D17's rule** of following the Operations Book's recommended week rather than the newest. It is safe while a new release keeps "no resync, no respin" (w47's notes) and satisfies `MinNodeVersion`. The bump script refuses a tag below `MinNodeVersion` and prints the release notes, so a respin or resync note is seen before the commit.
+
+**State in an external volume (Brian).**
+- **What goes there:** everything the node writes: the chain database (immutable and volatile chunks, the ledger state snapshots, i.e. the LedgerDB) and any other node state, under `/state/db`.
+- **The volume:** a named Podman volume (`musashi-node-state`), or a host path the user chooses. It survives `podman kube down`, image rebuilds and weekly bumps, so a new node release resumes from the existing database instead of syncing from genesis.
+- **The image itself stays stateless,** as AGENTS.md requires.
+
+**The pod (`deploy/leios-txgen.yaml`, `podman kube play`).**
+- **Two containers:**
+  - `node`: `cardano-node run --database-path /state/db --socket-path /ipc/node.socket --config /config/config.json --topology /config/topology.json`;
+  - `txgen`: the toolbox.
+- **The socket:** an `emptyDir` volume at `/ipc`, shared by both containers. That replaces the ssh-forwarded socket, and with it the connection resets of 2026-11-24 (the 8-connection rule, D23).
+- **Restarts:** `restartPolicy: Always` for the node.
+- **Splitting them:** a separate node pod with a host-path socket directory is the alternative if the two need to restart independently. It is not needed now.
+
+**How users interact with txgen.**
+- **Commands, through `podman exec`:**
+  - `podman exec -it leios-txgen-txgen run-batch NAME`;
+  - `txgen plan …`, `txflow mempool …`;
+  - `bash` for a shell.
+- **Settings:** environment variables in the kube file, such as `COUNT`, `DURATION`, `LAG`, `MAX_FEES_TADA`, `SUBMITTER` (default `txflow`) and `REPLAY_CONNECTIONS`. They can be overridden per command with `podman exec -e`. `run-batch.sh` is already driven by environment variables.
+- **Mounts:**
+  - `/work`: run output, read and written;
+  - `/data`: optional, the user's own shape tables and timing specs; the packaged proof-of-concept inputs are the default;
+  - `/ipc`: the socket.
+- **Secrets:** the payment signing key is a Podman secret (`podman secret create musashi-payment keys/musashi-payment.skey`), mounted read-only, so it never sits in the work directory. The db-sync settings for the on-chain checks are a second, optional secret.
+- **Later, optional:** a `WAIT_FOR_QUIET=1` setting in `run-batch.sh` that waits for an empty mempool (`txflow mempool`) or the next quiet window in John's 4-hour cycle.
+
+**Order of work.**
+1. Packaged mode for the scripts.
+2. The flake outputs for txgen, txflow, the scripts and the data, and `scripts/bump-musashi-node.sh`. The first bump moves the pin to `rc-2026w47`.
+3. Both images and `deploy/leios-txgen.yaml`, checked here with `statix` and `kubeconform`.
+4. In the same flake change, retire the Haskell (D24) and remove GHC, cabal, the Haskell tools and CHaP from the dev shell, so one host-side regeneration cycle covers both.
+5. **Host-side (Brian):**
+   - build both images and inspect them (`skopeo inspect`);
+   - `podman kube play`, then let the node sync into the new volume;
+   - run a small batch through the pod before a large one.
+
+**Alternatives considered.**
+- **nix2container:** faster builds and pushes, but a new flake input. It is worth it only once images are pushed to a registry often.
+- **One image holding the node and txgen:** simpler to load, but the weekly node bump would rebuild the txgen layers too, and the two could not restart separately.
+- **Building the node from source:** it pulls in haskell.nix with import-from-derivation and a GHC build. The prebuilt releases are what Musashi's operators run anyway (`nix/cardano-node-leios.nix`).
+- **Floating "latest" at build time** (for example `builtins.fetchurl` with no hash): impure, not reproducible, and it silently changes what a rebuild produces.
+- **Network files baked in with no override:** rejected, because the book can change them mid-week. They are baked in, pinned and refreshed by the bump script, with a mounted `/config` as the escape hatch.
+
 ### D24 — txgen in Rust; the Haskell implementation is a reference to check it against, then retired
 
 **Decision (Brian, 2026-11-24, accepting 🤖's assessment).** Port `txgen` (`plan` and `check`: the shape-table sampler, the timing model, the planner, the spec writer, the report and the fidelity check) from Haskell to Rust, as the crate `crates/txgen` in this repository, and run batches with it. This supersedes D13's choice of language, not its design: the commands, options, spec format, report and fidelity grading stay as D13, D14, D18, D20, D21 and D22 define them.
@@ -225,6 +310,9 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 > - 100,000 over 1 day: KS 0.067, approximate, pass; 84,176 padded, all reaching their target; timing 1 scale outside its band, within the allowance.
 
 ### D17 — Musashi access: Leios-prototype cardano-cli, a forwarded socket, and a local run key
+
+> [!TIP]
+> Superseded in part on 2026-11-24 by D25: the node and `cardano-cli` follow the latest weekly Musashi release (moved by `scripts/bump-musashi-node.sh`, which refuses a tag below `MinNodeVersion`), no longer the Operations Book's recommended week.
 
 **Decision (Brian; implementation 🤖).**
 - **Binaries.** The dev shell's `cardano-cli`/`cardano-node` are upstream's prebuilt Leios-prototype release **`rc-2026w45`** (input-output-hk/ouroboros-leios GitHub Releases, musl-static tarball), packaged by [nix/cardano-node-leios.nix](nix/cardano-node-leios.nix).
