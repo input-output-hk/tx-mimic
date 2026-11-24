@@ -6,6 +6,34 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-11-23
 
+### D23 — Submission client in Rust, inside txflow (`replay`, N2C first), not in Haskell
+
+**Decision (Brian, accepting 🤖's proposal).** Replace the `cardano-cli` stopgap ([scripts/submit-manifest.sh](scripts/submit-manifest.sh)) with a Rust submitter that keeps its connection to the node open, written as part of txflow, not as a Haskell client. This supersedes the "custom Haskell client" in D11's **Submission** paragraph and the dedicated client D19 deferred.
+- **Shape.** It implements txflow's own unbuilt `replay` and `fund` (txflow `specs/spec.md` FR-016 to FR-022), reading the manifest and schedule through txflow's types.
+- **Transport.** The first transport is node-to-client (N2C) LocalTxSubmission (FR-019): it reports the node's accept or reject with a reason, which the retry policy needs. Node-to-node (N2N) TxSubmission (FR-018) comes later, if transactions should enter through several relays.
+- **Retries** for missing inputs, as in `submit-manifest.sh`, are an opt-in setting. txflow deliberately submits descendants of rejected transactions, for edge-case experiments (spec § Edge Cases), so retries cannot be the default.
+- **Events and outcomes.** One JSON line per event (FR-020) and an outcome per transaction (FR-021). Inclusion would come from observation in the same process, replacing slow address queries.
+- **Route.** A patch in `patches/txflow/` (D15), then offered upstream. Before much is written, Brian checks with txflow's maintainers whether they accept an N2C client built on Pallas, since their research note D3 plans transports on leios-tools' `net-core`, which is TCP-only.
+
+**Rationale.**
+- **Per-process costs.** Each `cardano-cli` call takes about 0.5 s in start-up and handshake. The stopgap hides this with up to 128 background jobs, but bursts still lag: setup transactions averaged 5 s late, and there was an unexplained 40 s scheduler stall on 2026-11-23.
+- **Ordering.** One LocalTxSubmission connection has one transaction in flight and replies in about one ledger validation. It should sustain far more than 2.8 tx/s, and it keeps parents ahead of their children.
+- **Reuse.** txflow already parses the manifest and schedule and depends on Pallas, which ships an N2C LocalTxSubmission client (`pallas-network`). A Haskell client would have to re-read txflow's manifest, needs the `leios-prototype` cardano-api for Dijkstra (AGENTS.md's open question), and could not be upstreamed.
+- **A gap they already specified.** txflow's own relay bridge (`scripts/relay-bridge.mjs`) also runs `cardano-cli` per transaction, so this fills a gap its maintainers have specified.
+
+**Alternatives considered.**
+- **Haskell on cardano-api or ouroboros-network** (cardano-node's `bench/tx-generator` as the model). Protocol compatibility is guaranteed when it is built from the `leios-prototype` branch, but it needs a heavy haskell.nix build, duplicates txflow's types and cannot go upstream.
+- **Keep the bash stopgap.** It works at today's rates (10,816 of 10,816 transactions on chain on 2026-11-23), but not much faster, and its timing is coarse.
+- **N2N first**, as txflow's D3 plans. It gives no reject reasons, so retries would depend on chain observation.
+
+**Risk, settled by a spike first.** ❓🤖 **SCRUTINY:** whether `pallas-network` negotiates the Leios-prototype node's N2C handshake and wraps a Dijkstra transaction with the era tag that node expects. The spike submits one manifest transaction to Musashi's socket and prints the verdict.
+
+**Spike result (2026-11-23, same day): the risk is settled; it works.**
+- **Handshake.** The Musashi node (rc-2026w45) offers only N2C version 23, and `pallas-network` 1.4.0's `v10_and_above` table negotiates it in 76 ms.
+- **Submission.** On one connection, a Dijkstra transaction with era tag 7 was accepted in 39 ms. The already-included `t000001` and a duplicate were each rejected in 39 ms.
+- **Reject reasons.** Pallas 1.4.0's typed decoder stops at Conway (`ShelleyBasedEra` ends at 6), so a Dijkstra reject fails to decode. The spike reads rejects through `GenericClient<EraTx, RawReject>` with a raw-CBOR type. `AllInputsAreSpent` arrives as `[[7, [[3]]]]`, matching cardano-cli's `DijkstraApplyTxError (AllInputsAreSpent :| [])`.
+- **Consequence for the real client.** It needs a small decoder of its own for the reasons the retry policy acts on (`AllInputsAreSpent`, `BadInputsUTxO`), or a Pallas upgrade that knows Dijkstra.
+
 ### D22 — Phase 3: Plutus cost through txflow's burner, a reference-input pool, plain stand-ins for datum outputs
 
 **Context.** txflow at our pin (`5c0b0c2`, unchanged upstream on 2026-11-23) builds three of the constructs phase 3 needs: a per-transaction script `cost`, which it realizes as a run of its burner script; `reference_script: { bytes: N }` on outputs; and `reference_inputs`. It has no `datum` and no `validators`, and outputs can only go to wallets, not to script addresses.
@@ -208,6 +236,9 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 **Rationale.** We are close to conformant already, and sharing the format keeps the work interoperable with txflow. Its limits exist for txflow's own tooling, not the ledger.
 
 **Submission.** We will likely write a custom Haskell client rather than use txflow's relay bridge, which runs `cardano-cli transaction submit` against a node socket (`docs/bridge.md`). Candidate references: cardano-node `bench/tx-generator` (node-to-node TxSubmission in `GeneratorTx/NodeToNode.hs` and `SubmissionClient.hs`) and cardano-api's local-socket submission.
+
+> [!TIP]
+> Superseded on 2026-11-23 by D23: the submitter will be Rust, inside txflow.
 
 **Open.**
 - Whether txflow's `always_succeeds` validators burn their declared budget. Brian says they do, but no implementation was found under that name in txflow's Rust sources on `main` (2026-11-23); the burner (`crates/txflow/src/burner.rs`) exists.

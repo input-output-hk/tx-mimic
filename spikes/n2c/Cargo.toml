@@ -1,0 +1,12 @@
+[package]
+name = "n2c-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pallas-network = "=1.4.0"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
+hex = "0.4"
+pallas-codec = "=1.4.0"
+serde_json = "1"

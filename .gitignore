@@ -40,3 +40,6 @@ musashi.socket
 
 # Musashi run artifacts (plans, manifests, contexts, submission logs); summarized in the journal.
 /runs/
+
+# Rust build output of spikes (spikes/*/target).
+/spikes/*/target/
