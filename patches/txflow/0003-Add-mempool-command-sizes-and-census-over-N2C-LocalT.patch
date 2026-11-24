@@ -1,0 +1,568 @@
+From ca90486b7d752b654184be8f6ebfa7032b497aca Mon Sep 17 00:00:00 2001
+From: leios-txgen <leios-txgen@users.noreply.github.com>
+Date: Tue, 24 Nov 2026 15:51:36 +0000
+Subject: [PATCH] Add mempool command: sizes and census over N2C LocalTxMonitor
+
+txflow mempool polls a node's mempool over one N2C connection and writes one tab-separated line per poll: capacity, bytes and transaction count (GetSizes). With --manifest or --size it also reads the same snapshot's transactions (NextTx) and counts them as ours, of each given size, or other. NextTx and the transaction id are encoded here, as for the other LocalTxMonitor messages Pallas 1.4.0 lacks for Dijkstra.
+---
+ README.md                           |   9 ++
+ crates/txflow/src/main.rs           |  89 ++++++++++++
+ crates/txflow/src/replay/mempool.rs | 211 ++++++++++++++++++++++++++++
+ crates/txflow/src/replay/mod.rs     |   1 +
+ crates/txflow/src/replay/n2c.rs     |  84 ++++++++++-
+ specs/replay-n2c.md                 |  32 ++++-
+ 6 files changed, 418 insertions(+), 8 deletions(-)
+ create mode 100644 crates/txflow/src/replay/mempool.rs
+
+diff --git a/README.md b/README.md
+index cc4a545..059b2ea 100644
+--- a/README.md
++++ b/README.md
+@@ -131,6 +131,15 @@ the node (`--connections`, default 4, plus one that observes) and refuses to
+ start while the node's mempool is over 90% full. Both refuse a context whose
+ era or protocol parameters changed since `materialise`.
+ 
++```sh
++txflow mempool --socket node.socket --magic 164 --every 5s --for 1h \
++  --manifest manifest.json --size 1300 -o mempool.tsv
++```
++
++`mempool` logs the node's mempool capacity, bytes and transaction count, one
++line per poll (one sample by default). With `--manifest` or `--size` it also
++counts the mempool's transactions as ours, of each given size, or other.
++
+ **With an LLM.** An LLM agent that can run commands in a checkout can write
+ and drive these specs. `txflow catalogue`, `txflow limits <file>` and
+ `txflow network <file>` print Markdown written for a person or a model
+diff --git a/crates/txflow/src/main.rs b/crates/txflow/src/main.rs
+index 72dc30a..f1cbeb8 100644
+--- a/crates/txflow/src/main.rs
++++ b/crates/txflow/src/main.rs
+@@ -164,6 +164,34 @@ enum Command {
+         #[arg(long)]
+         allow_full_mempool: bool,
+     },
++    /// Watch a node's mempool over one N2C connection: one tab-separated
++    /// line per poll with its capacity, bytes and transaction count, and
++    /// optionally a census of its transactions by class.
++    Mempool {
++        /// The node's socket.
++        #[arg(long)]
++        socket: PathBuf,
++        /// Network magic for the handshake.
++        #[arg(long)]
++        magic: u64,
++        /// Poll this often.
++        #[arg(long, default_value = "2s")]
++        every: String,
++        /// Keep polling this long (default: one sample).
++        #[arg(long = "for", default_value = "0s")]
++        duration: String,
++        /// Take a census: count the transactions of these manifests as ours
++        /// (repeatable). One round trip per mempool transaction per poll.
++        #[arg(long)]
++        manifest: Vec<PathBuf>,
++        /// Take a census and count transactions of exactly this many bytes
++        /// as their own class (repeatable).
++        #[arg(long = "size")]
++        sizes: Vec<u64>,
++        /// Write the lines here instead of stdout.
++        #[arg(short, long)]
++        output: Option<PathBuf>,
++    },
+     /// Write the run key (owner of every source and experiment output) as a
+     /// cardano-cli signing key, to recover leftover funds with other tools.
+     RunKey {
+@@ -403,6 +431,67 @@ fn run(cli: Cli) -> Result<()> {
+             summarize(&report);
+             Ok(())
+         }
++        Command::Mempool {
++            socket,
++            magic,
++            every,
++            duration,
++            manifest,
++            sizes,
++            output,
++        } => {
++            let census = if manifest.is_empty() && sizes.is_empty() {
++                None
++            } else {
++                let mut ours = std::collections::HashSet::new();
++                for path in &manifest {
++                    let doc: serde_json::Value = serde_json::from_str(&read_file(path)?)
++                        .map_err(|e| in_file(path, e.into()))?;
++                    let txs = doc["txs"]
++                        .as_array()
++                        .ok_or_else(|| Error::Replay(format!("{} has no `txs`", path.display())))?;
++                    for tx in txs {
++                        let id = tx["tx_id"].as_str().ok_or_else(|| {
++                            Error::Replay(format!("{}: a tx has no `tx_id`", path.display()))
++                        })?;
++                        ours.insert(replay::n2c::tx_id_bytes(id).map_err(Error::Replay)?);
++                    }
++                }
++                Some(replay::mempool::Census { ours, sizes })
++            };
++            let opts = replay::mempool::WatchOptions {
++                socket,
++                magic,
++                every: duration_arg("every", &every)?,
++                duration: duration_arg("for", &duration)?,
++                census,
++            };
++            let mut out: Box<dyn Write> = match &output {
++                Some(path) => Box::new(std::io::BufWriter::new(
++                    std::fs::File::create(path).map_err(on_file(path))?,
++                )),
++                None => Box::new(std::io::stdout()),
++            };
++            let summary = runtime()?
++                .block_on(replay::mempool::watch(opts, &mut *out))
++                .map_err(Error::Replay)?;
++            for (class, n, bytes) in &summary.classes {
++                eprintln!("txflow: distinct {class}: {n} txs, {bytes} bytes");
++            }
++            if !summary.other_sizes.is_empty() {
++                let common: Vec<String> = summary
++                    .other_sizes
++                    .iter()
++                    .take(10)
++                    .map(|(len, n)| format!("{len} B x{n}"))
++                    .collect();
++                eprintln!("txflow: commonest other sizes: {}", common.join(", "));
++            }
++            if summary.polls == summary.failed_polls {
++                return Err(Error::Replay("no poll succeeded".to_string()));
++            }
++            Ok(())
++        }
+         Command::RunKey {
+             spec,
+             context,
+diff --git a/crates/txflow/src/replay/mempool.rs b/crates/txflow/src/replay/mempool.rs
+new file mode 100644
+index 0000000..fdf2f17
+--- /dev/null
++++ b/crates/txflow/src/replay/mempool.rs
+@@ -0,0 +1,211 @@
++//! `txflow mempool`: watch a node's mempool over one N2C connection.
++//!
++//! Each poll writes one tab-separated line: the time, and the mempool's
++//! capacity, size in bytes and transaction count (LocalTxMonitor
++//! `GetSizes`). With a census, the same snapshot's transactions are also
++//! read (`NextTx`) and counted by class: ours (in a given manifest), each
++//! exact size asked for, and other. A census costs one round trip per
++//! transaction in the mempool, so poll no faster than it completes.
++
++use std::collections::{BTreeMap, HashMap, HashSet};
++use std::io::Write;
++use std::path::PathBuf;
++use std::time::Duration;
++
++use tokio::time::Instant;
++
++use super::n2c::{tx_id_of, Conn, MempoolSizes};
++
++pub struct WatchOptions {
++    pub socket: PathBuf,
++    pub magic: u64,
++    pub every: Duration,
++    /// Poll until this much time has passed; zero takes one sample.
++    pub duration: Duration,
++    pub census: Option<Census>,
++}
++
++/// How a census classifies the mempool's transactions.
++#[derive(Default)]
++pub struct Census {
++    /// Transaction ids counted as ours.
++    pub ours: HashSet<[u8; 32]>,
++    /// Exact serialized sizes counted separately (for example another
++    /// workload's fixed-size transactions).
++    pub sizes: Vec<u64>,
++}
++
++impl Census {
++    fn classes(&self) -> Vec<String> {
++        let mut classes = vec!["ours".to_string()];
++        classes.extend(self.sizes.iter().map(|b| format!("size_{b}")));
++        classes.push("other".to_string());
++        classes
++    }
++
++    fn class_of(&self, id: &[u8; 32], len: u64) -> usize {
++        if self.ours.contains(id) {
++            0
++        } else if let Some(i) = self.sizes.iter().position(|&b| b == len) {
++            1 + i
++        } else {
++            self.sizes.len() + 1
++        }
++    }
++}
++
++/// Distinct transactions seen over the whole watch.
++#[derive(Default, Debug)]
++pub struct Summary {
++    /// Polls attempted, and those that failed (connection or request).
++    pub polls: usize,
++    pub failed_polls: usize,
++    /// Per class: distinct transactions and their total bytes.
++    pub classes: Vec<(String, u64, u64)>,
++    /// Sizes of distinct "other" transactions, most common first.
++    pub other_sizes: Vec<(u64, u64)>,
++}
++
++/// Poll until `duration` has passed, writing one line per poll to `out`.
++/// A failed poll is reported on stderr and the connection reopened at the
++/// next poll.
++pub async fn watch(opts: WatchOptions, out: &mut dyn Write) -> Result<Summary, String> {
++    let classes = opts.census.as_ref().map(Census::classes);
++    let mut header = vec!["utc_ms", "capacity_bytes", "size_bytes", "txs"]
++        .into_iter()
++        .map(String::from)
++        .collect::<Vec<_>>();
++    for class in classes.iter().flatten() {
++        header.push(format!("{class}_txs"));
++        header.push(format!("{class}_bytes"));
++    }
++    line(out, &header)?;
++
++    let mut summary = Summary::default();
++    let mut seen: HashMap<[u8; 32], (usize, u64)> = HashMap::new();
++    let mut conn: Option<Conn> = None;
++    let start = Instant::now();
++    loop {
++        let poll_start = Instant::now();
++        summary.polls += 1;
++        if conn.is_none() {
++            match Conn::open(&opts.socket, opts.magic).await {
++                Ok(c) => conn = Some(c),
++                Err(e) => {
++                    summary.failed_polls += 1;
++                    eprintln!("txflow mempool: connect: {e}");
++                }
++            }
++        }
++        if let Some(c) = conn.as_mut() {
++            match poll(c, opts.census.as_ref()).await {
++                Ok((sizes, txs)) => {
++                    let mut row = vec![
++                        utc_ms().to_string(),
++                        sizes.capacity_bytes.to_string(),
++                        sizes.size_bytes.to_string(),
++                        sizes.txs.to_string(),
++                    ];
++                    if let (Some(census), Some(classes)) = (opts.census.as_ref(), &classes) {
++                        let mut counts = vec![(0u64, 0u64); classes.len()];
++                        for (id, len) in txs {
++                            let class = census.class_of(&id, len);
++                            counts[class].0 += 1;
++                            counts[class].1 += len;
++                            seen.insert(id, (class, len));
++                        }
++                        for (n, bytes) in counts {
++                            row.push(n.to_string());
++                            row.push(bytes.to_string());
++                        }
++                    }
++                    line(out, &row)?;
++                }
++                Err(e) => {
++                    summary.failed_polls += 1;
++                    eprintln!("txflow mempool: {e}; reconnecting");
++                    if let Some(c) = conn.take() {
++                        c.close().await;
++                    }
++                }
++            }
++        }
++        let elapsed = start.elapsed();
++        if elapsed >= opts.duration {
++            break;
++        }
++        let next = poll_start + opts.every;
++        tokio::time::sleep_until(next.min(start + opts.duration)).await;
++    }
++    if let Some(c) = conn {
++        c.close().await;
++    }
++
++    if let Some(classes) = classes {
++        let mut totals = vec![(0u64, 0u64); classes.len()];
++        let mut other: BTreeMap<u64, u64> = BTreeMap::new();
++        let other_class = classes.len() - 1;
++        for (class, len) in seen.values() {
++            totals[*class].0 += 1;
++            totals[*class].1 += len;
++            if *class == other_class {
++                *other.entry(*len).or_default() += 1;
++            }
++        }
++        summary.classes = classes
++            .into_iter()
++            .zip(totals)
++            .map(|(c, (n, b))| (c, n, b))
++            .collect();
++        let mut other: Vec<(u64, u64)> = other.into_iter().collect();
++        other.sort_by(|x, y| y.1.cmp(&x.1).then(x.0.cmp(&y.0)));
++        summary.other_sizes = other;
++    }
++    Ok(summary)
++}
++
++/// One snapshot: sizes, and with a census each transaction's id and size.
++async fn poll(
++    conn: &mut Conn,
++    census: Option<&Census>,
++) -> Result<(MempoolSizes, Vec<([u8; 32], u64)>), String> {
++    if census.is_none() {
++        return Ok((conn.mempool_sizes().await?, Vec::new()));
++    }
++    let (sizes, txs) = conn.mempool_txs().await?;
++    let txs = txs
++        .into_iter()
++        .map(|(_, cbor)| Ok((tx_id_of(&cbor)?, cbor.len() as u64)))
++        .collect::<Result<Vec<_>, String>>()?;
++    Ok((sizes, txs))
++}
++
++fn line(out: &mut dyn Write, fields: &[String]) -> Result<(), String> {
++    writeln!(out, "{}", fields.join("\t"))
++        .and_then(|_| out.flush())
++        .map_err(|e| format!("write: {e}"))
++}
++
++fn utc_ms() -> u128 {
++    std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map(|d| d.as_millis())
++        .unwrap_or(0)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn census_classes() {
++        let census = Census {
++            ours: [[1u8; 32]].into_iter().collect(),
++            sizes: vec![1300],
++        };
++        assert_eq!(census.classes(), ["ours", "size_1300", "other"]);
++        assert_eq!(census.class_of(&[1u8; 32], 1300), 0);
++        assert_eq!(census.class_of(&[2u8; 32], 1300), 1);
++        assert_eq!(census.class_of(&[2u8; 32], 1301), 2);
++    }
++}
+diff --git a/crates/txflow/src/replay/mod.rs b/crates/txflow/src/replay/mod.rs
+index 6cfe175..e8e54e5 100644
+--- a/crates/txflow/src/replay/mod.rs
++++ b/crates/txflow/src/replay/mod.rs
+@@ -7,6 +7,7 @@
+ //! connections are opened one at a time through a [`Gate`].
+ 
+ pub mod events;
++pub mod mempool;
+ pub mod n2c;
+ pub mod state;
+ 
+diff --git a/crates/txflow/src/replay/n2c.rs b/crates/txflow/src/replay/n2c.rs
+index 39b2141..0745b98 100644
+--- a/crates/txflow/src/replay/n2c.rs
++++ b/crates/txflow/src/replay/n2c.rs
+@@ -140,6 +140,29 @@ impl Conn {
+         }
+     }
+ 
++    /// One snapshot of the mempool: its sizes and every transaction in it, as
++    /// era and CBOR (LocalTxMonitor `NextTx` until the snapshot is
++    /// exhausted). One round trip per transaction.
++    pub async fn mempool_txs(&mut self) -> Result<(MempoolSizes, Vec<(u16, Vec<u8>)>), String> {
++        self.monitor_acquire().await?;
++        self.monitor_send(&Monitor::GetSizes).await?;
++        let sizes = match self.monitor_recv().await? {
++            Monitor::ReplySizes(s) => s,
++            other => return Err(format!("unexpected mempool reply {other:?}")),
++        };
++        let mut txs = Vec::new();
++        loop {
++            self.monitor_send(&Monitor::NextTx).await?;
++            match self.monitor_recv().await? {
++                Monitor::ReplyNextTx(Some(tx)) => txs.push(tx),
++                Monitor::ReplyNextTx(None) => break,
++                other => return Err(format!("unexpected mempool reply {other:?}")),
++            }
++        }
++        self.monitor_send(&Monitor::Release).await?;
++        Ok((sizes, txs))
++    }
++
+     async fn monitor_acquire(&mut self) -> Result<(), String> {
+         self.monitor_send(&Monitor::Acquire).await?;
+         match self.monitor_recv().await? {
+@@ -395,6 +418,22 @@ pub fn utxo_reply_keys(raw: &[u8]) -> Result<BTreeSet<TxIn>, String> {
+     Ok(keys)
+ }
+ 
++/// A transaction's id: the hash of its body, the first element of its CBOR.
++pub fn tx_id_of(cbor: &[u8]) -> Result<[u8; 32], String> {
++    let mut d = Decoder::new(cbor);
++    let body = (|| {
++        d.array()?;
++        let start = d.position();
++        d.skip()?;
++        Ok::<_, decode::Error>(start..d.position())
++    })()
++    .map_err(|e| format!("transaction CBOR: {e}"))?;
++    let hash = pallas_crypto::hash::Hasher::<256>::hash(&cbor[body]);
++    let mut id = [0u8; 32];
++    id.copy_from_slice(hash.as_ref());
++    Ok(id)
++}
++
+ /// Mempool capacity and contents (LocalTxMonitor `GetSizes`).
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub struct MempoolSizes {
+@@ -424,6 +463,9 @@ enum Monitor {
+     ReplyHasTx(bool),
+     GetSizes,
+     ReplySizes(MempoolSizes),
++    NextTx,
++    /// `[era, #6.24(bytes .cbor tx)]`, or nothing at the snapshot's end.
++    ReplyNextTx(Option<(u16, Vec<u8>)>),
+ }
+ 
+ impl minicbor::Encode<()> for Monitor {
+@@ -447,7 +489,13 @@ impl minicbor::Encode<()> for Monitor {
+             Monitor::GetSizes => {
+                 e.array(1)?.u16(9)?;
+             }
+-            Monitor::Acquired | Monitor::ReplyHasTx(_) | Monitor::ReplySizes(_) => {
++            Monitor::NextTx => {
++                e.array(1)?.u16(5)?;
++            }
++            Monitor::Acquired
++            | Monitor::ReplyHasTx(_)
++            | Monitor::ReplySizes(_)
++            | Monitor::ReplyNextTx(_) => {
+                 return Err(encode::Error::message("a reply is never sent"));
+             }
+         }
+@@ -457,8 +505,19 @@ impl minicbor::Encode<()> for Monitor {
+ 
+ impl<'b> minicbor::Decode<'b, ()> for Monitor {
+     fn decode(d: &mut Decoder<'b>, _: &mut ()) -> Result<Self, decode::Error> {
+-        d.array()?;
++        let len = d.array()?;
+         match d.u16()? {
++            6 => {
++                if len == Some(1) {
++                    return Ok(Monitor::ReplyNextTx(None));
++                }
++                d.array()?;
++                let era = d.u16()?;
++                if d.tag()?.as_u64() != 24 {
++                    return Err(decode::Error::message("mempool tx not tagged 24"));
++                }
++                Ok(Monitor::ReplyNextTx(Some((era, d.bytes()?.to_vec()))))
++            }
+             2 => {
+                 d.u64()?;
+                 Ok(Monitor::Acquired)
+@@ -580,5 +639,26 @@ mod tests {
+             (s.capacity_bytes, s.size_bytes, s.txs),
+             (4_177_920, 123_120, 314)
+         );
++        let mut e = Encoder::new(Vec::new());
++        e.encode(Monitor::NextTx).unwrap();
++        assert_eq!(e.into_writer(), [0x81, 0x05]);
++        let end: Monitor = minicbor::decode(&[0x81, 0x06]).unwrap();
++        assert!(matches!(end, Monitor::ReplyNextTx(None)));
++        // [6, [7, 24(h'8400a0f5f6')]]
++        let one: Monitor =
++            minicbor::decode(&hex::decode("82068207d818458400a0f5f6").unwrap()).unwrap();
++        let Monitor::ReplyNextTx(Some((era, tx))) = one else {
++            panic!("not a transaction")
++        };
++        assert_eq!((era, tx), (7, vec![0x84, 0x00, 0xa0, 0xf5, 0xf6]));
++    }
++
++    #[test]
++    fn tx_id_hashes_the_body() {
++        // [{}, {}, true, null]: the body is the empty map `a0`.
++        let id = tx_id_of(&[0x84, 0xa0, 0xa0, 0xf5, 0xf6]).unwrap();
++        let expected = pallas_crypto::hash::Hasher::<256>::hash(&[0xa0]);
++        assert_eq!(&id[..], expected.as_ref());
++        assert!(tx_id_of(&[0x01]).is_err());
+     }
+ }
+diff --git a/specs/replay-n2c.md b/specs/replay-n2c.md
+index be78ae6..073de4a 100644
+--- a/specs/replay-n2c.md
++++ b/specs/replay-n2c.md
+@@ -44,6 +44,23 @@ txflow replay SPEC --manifest M --context C --socket PATH [--network FILE]
+   send whose transport is `n2n` is refused before anything is submitted.
+ - `--events` defaults to stdout; `--results` writes the outcome table (JSON) at the end.
+ 
++```
++txflow mempool --socket PATH --magic N [--every 2s] [--for DURATION]
++               [--manifest M]... [--size BYTES]... [-o FILE]
++```
++
++`mempool` watches a node's mempool over one connection, for checking the load before a
++run and for logging it during one. Each poll writes a tab-separated line: UTC
++milliseconds, capacity, bytes, transaction count (`GetSizes`). `--for` defaults to one
++sample. With `--manifest` or `--size` it also takes a census of the same snapshot
++(`NextTx` until the snapshot ends): per class, transactions and bytes, where the
++classes are ours (a manifest's `tx_id`s), each exact `--size`, and other. Class bytes
++are the transactions' own CBOR; the node's size counts 4 more bytes per transaction
++(Musashi, `rc-2026w45`: 204 bytes for one 200-byte transaction). A census
++costs one round trip per mempool transaction per poll. At the end it prints the
++distinct transactions seen per class and the commonest sizes among the others. A
++failed poll is reported and the connection reopened at the next one.
++
+ ## Load on the node
+ 
+ A node serves many clients; replay must not be the one that overwhelms it.
+@@ -159,7 +176,7 @@ Common fields: `t_ms`, `event`, and for transaction events `tx` (symbolic name)
+ 
+ Pallas 1.4.0 knows eras up to Conway (6); the Leios prototype is Dijkstra (7). The
+ N2C stack (multiplexer, handshake, LocalTxSubmission, LocalStateQuery and
+-LocalTxMonitor framing) works unchanged (N2C version 23 negotiated); four messages are
++LocalTxMonitor framing) works unchanged (N2C version 23 negotiated); these messages are
+ encoded here instead:
+ 
+ - the submitted transaction: `EraTx(7, bytes)`;
+@@ -168,17 +185,20 @@ encoded here instead:
+   `rc-2026w45`; any other shape is `other`);
+ - `GetUTxOByTxIn`: `[0, [0, [7, [15, #6.258([txin...])]]]]`, reply `[utxo-map]`;
+ - `HasTx`: the era-wrapped id `[7, txid]` (Pallas's own encoding gets the connection
+-  dropped), and `GetSizes` (`[9]`, reply `[10, [capacity, size, count]]`).
++  dropped), `GetSizes` (`[9]`, reply `[10, [capacity, size, count]]`), and `NextTx`
++  (`[5]`, reply `[6, [era, #6.24(bytes .cbor tx)]]`, or `[6]` at the snapshot's end).
+ 
+ ## Code
+ 
+-- `crates/txflow/src/replay/` (`n2c.rs` connections and codecs, `observe.rs`,
+-  `submit.rs`, `events.rs`, `mod.rs` orchestration), and two subcommands in `main.rs`.
++- `crates/txflow/src/replay/` (`n2c.rs` connections and codecs, `state.rs` the
++  manifest graph and per-transaction state, `events.rs` the event log, `mod.rs`
++  submission, observation and orchestration, `mempool.rs` the `mempool` command), and
++  three subcommands in `main.rs`.
+ - New dependencies, in the `txflow` crate only (not `txflow-core`, so the WebAssembly
+   build is unaffected): `pallas-network = "=1.4.0"` (the same Pallas pin) and `tokio`.
+ - Tests: codecs against fixtures captured from Musashi; affinity, retry and outcome
+-  rules as pure functions; an end-to-end test against a node only when
+-  `TXFLOW_TEST_SOCKET` is set.
++  rules as pure functions. There is no automated end-to-end test against a node; the
++  runs on Musashi below are the end-to-end checks.
+ 
+ ## First test (Musashi, 2026-11-24)
+ 
+-- 
+2.54.0
+

@@ -69,6 +69,11 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
   - **Resends.** A transaction left unknown is sent again only after two polls find it in neither the mempool nor the chain.
   - **Time 0 is when the tip reaches the start slot**, as in `submit-manifest.sh`. The tip moves only with blocks, so time 0 can be up to one block interval late.
 
+**Mempool watch moved into txflow (Brian, 2026-11-24: "Put it in txflow as patch 0003").** [patches/txflow/0003](patches/txflow/0003-Add-mempool-command-sizes-and-census-over-N2C-LocalT.patch) adds `txflow mempool`, which took over the spike's two remaining diagnostics, `sizes` and the mempool census. Everything else the spike did was already in patch 0002, so its code was removed; [spikes/n2c/README.md](spikes/n2c/README.md) maps each part to where it went.
+- **Why in txflow:** it shares the connection code and the LocalTxMonitor codec with `replay`, and is useful to anyone running replay on a shared testnet.
+- **The rejected alternative** was a standalone tool in `scripts/`, so that Will's team would receive nothing beyond the agreed `fund`/`replay`.
+- **Connections:** it uses one connection, within the 8-connection rule.
+
 ### D22 — Phase 3: Plutus cost through txflow's burner, a reference-input pool, plain stand-ins for datum outputs
 
 **Context.** txflow at our pin (`5c0b0c2`, unchanged upstream on 2026-11-23) builds three of the constructs phase 3 needs: a per-transaction script `cost`, which it realizes as a run of its burner script; `reference_script: { bytes: N }` on outputs; and `reference_inputs`. It has no `datum` and no `validators`, and outputs can only go to wallets, not to script addresses.
