@@ -39,3 +39,14 @@ bash scripts/onchain-shape.sh runs/RUN/manifest.json runs/RUN/onchain-shape.tsv
 ```
 
 The first comparison (`batch-20261123b`, 2026-11-24) is in [journal/2026-11.md](../journal/2026-11.md). Known differences for txflow runs: about 75 bytes of attribution metadata per transaction, and one script input per Plutus transaction (design-history.md D18, D22).
+
+## On-chain timing of a run
+
+[compare_onchain_timing.py](compare_onchain_timing.py) follows a run's workload transactions through three timestamps: scheduled (the plan), submitted (`log/submissions.tsv`) and included (block time from db-sync). It reports the delays between them; the dispersion, autocorrelation and correlation of the count series at 10 s, 1 min and 5 min; and the gaps between blocks, against mainnet's when `analysis/data/blocks_596_668.tsv.gz` has been extracted. A fourth series, "next block", puts each transaction in the first block after its scheduled time; it shows how much clumping block production alone would cause. It is called by [scripts/onchain-timing.sh](../scripts/onchain-timing.sh), which renders [sql/onchain_inclusion.sql.in](../sql/onchain_inclusion.sql.in) and [sql/onchain_blocks.sql.in](../sql/onchain_blocks.sql.in):
+
+```bash
+source musashi-dbsync.env
+bash scripts/onchain-timing.sh runs/RUN
+```
+
+The plan's own timing is checked against mainnet by `txgen check`; this script measures what the submitter and the chain change. The first results (`batch-20261123b`, 2026-11-24) are in [journal/2026-11.md](../journal/2026-11.md).

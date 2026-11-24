@@ -1,0 +1,26 @@
+-- onchain_inclusion — the block that included each transaction of a txgen run
+--
+-- One row per transaction of a txflow manifest that db-sync has indexed: its id,
+-- block number, slot and block time. With the run's submission log, this gives
+-- each transaction's path from scheduled time to submission to inclusion
+-- (scripts/onchain-timing.sh, analysis/compare_onchain_timing.py).
+-- Written for the Musashi db-sync (schema_version 16.61, checked 2026-11-24);
+-- it uses only long-standing db-sync tables (tx, block).
+--
+-- Template placeholder, substituted by scripts/onchain-timing.sh:
+--   @TX_HASHES@  comma-separated (decode('<hex>','hex')) rows, one per transaction
+--
+-- Columns:
+--   tx_id     transaction id, hex
+--   block_no  block.block_no
+--   slot_no   block.slot_no
+--   block_ms  block.time as milliseconds since the Unix epoch (UTC; whole seconds)
+--   block_index  tx.block_index, position within the block
+
+with ours(hash) as (values
+@TX_HASHES@
+)
+select encode(t.hash, 'hex') as tx_id, b.block_no, b.slot_no,
+  (extract(epoch from b.time) * 1000)::bigint as block_ms, t.block_index
+from ours join tx t on t.hash = ours.hash join block b on b.id = t.block_id
+order by b.slot_no, t.block_index;

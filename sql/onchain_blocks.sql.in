@@ -1,0 +1,22 @@
+-- onchain_blocks — every block in a slot range, with its transaction count
+--
+-- The chain's block series around a run, including other parties' traffic: gaps
+-- between blocks and how many transactions each block carried. Used with
+-- onchain_inclusion.sql.in by scripts/onchain-timing.sh.
+-- Written for the Musashi db-sync (schema_version 16.61, checked 2026-11-24).
+--
+-- On Leios, a ranking block that certifies an endorser block is recorded with a
+-- tiny `size` (about 75 bytes) but a large `tx_count`: the endorser block's
+-- transactions are attributed to it.
+--
+-- Template placeholders, substituted by scripts/onchain-timing.sh:
+--   @SLOT_FIRST@  first slot (inclusive)
+--   @SLOT_LAST@   last slot (inclusive)
+--
+-- Columns: block_no, slot_no, block_ms (block.time, milliseconds since the Unix
+-- epoch, UTC), tx_count, size (bytes).
+
+select block_no, slot_no, (extract(epoch from time) * 1000)::bigint as block_ms, tx_count, size
+from block
+where slot_no between @SLOT_FIRST@ and @SLOT_LAST@ and block_no is not null
+order by slot_no;

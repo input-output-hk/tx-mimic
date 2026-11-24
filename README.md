@@ -79,6 +79,8 @@ It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cl
 
 After a run, `source musashi-dbsync.env` (read-only) and `bash scripts/onchain-shape.sh runs/RUN/manifest.json runs/RUN/onchain-shape.tsv` compare the transactions as included on chain with the shape table ([sql/onchain_shape.sql.in](sql/onchain_shape.sql.in)).
 
+`bash scripts/onchain-timing.sh runs/RUN` does the same for timing: it follows each workload transaction from its scheduled time to its submission and its block, and summarizes the gaps between blocks ([sql/onchain_inclusion.sql.in](sql/onchain_inclusion.sql.in), [sql/onchain_blocks.sql.in](sql/onchain_blocks.sql.in)).
+
 Outside the agent container, run it inside `nix develop` with `CABAL_BUILDDIR=dist-host`, so cabal's absolute paths do not clash with the container's `dist-newstyle`. On a machine that has not built the project before, run `cabal update` once first; the package index is per user, and `cabal.project` pins its `index-state`.
 
 ## Inputs
