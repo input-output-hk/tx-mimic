@@ -9,4 +9,5 @@ pallas-network = "=1.4.0"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
 hex = "0.4"
 pallas-codec = "=1.4.0"
+pallas-crypto = "=1.4.0"
 serde_json = "1"

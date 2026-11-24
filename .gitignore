@@ -16,6 +16,8 @@ cabal.project.local*
 *.vkey
 .env
 dbsync.env
+musashi-dbsync.env
+/musashi-pg/
 .pgpass
 
 # Python exploration

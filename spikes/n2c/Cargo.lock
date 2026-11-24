@@ -152,6 +152,7 @@ version = "0.0.0"
 dependencies = [
  "hex",
  "pallas-codec",
+ "pallas-crypto",
  "pallas-network",
  "serde_json",
  "tokio",

@@ -10,6 +10,8 @@
 //!   follow SECONDS TXID...       poll mempool (HasTx) and UTxO (txid#0) every 500 ms,
 //!                                printing when each changes
 //!   bench CONNS ERA TX_FILE...   resubmit TX_FILEs round-robin over CONNS connections
+//!   mempool SECONDS EVERY MANIFEST...  census of the mempool: ours (in a manifest),
+//!                                exactly 1,300 bytes, or other
 
 use std::time::{Duration, Instant};
 
@@ -104,6 +106,8 @@ enum Mon {
     Release,
     HasTx(Vec<u8>),
     ReplyHasTx(bool),
+    NextTx,
+    ReplyNextTx(Option<Vec<u8>>),
 }
 
 impl minicbor::Encode<()> for Mon {
@@ -114,6 +118,9 @@ impl minicbor::Encode<()> for Mon {
             }
             Mon::Release => {
                 e.array(1)?.u16(3)?;
+            }
+            Mon::NextTx => {
+                e.array(1)?.u16(5)?;
             }
             Mon::HasTx(raw) => {
                 e.array(2)?.u16(7)?;
@@ -134,6 +141,15 @@ impl<'b> minicbor::Decode<'b, ()> for Mon {
                 Ok(Mon::Acquired)
             }
             8 => Ok(Mon::ReplyHasTx(d.bool()?)),
+            6 => {
+                if d.position() >= d.input().len() || d.datatype()? == minicbor::data::Type::Break {
+                    return Ok(Mon::ReplyNextTx(None));
+                }
+                // [6] (empty) or [6, [era, #6.24(bytes)]]
+                let s = d.position();
+                d.skip()?;
+                Ok(Mon::ReplyNextTx(Some(d.input()[s..d.position()].to_vec())))
+            }
             t => Err(decode::Error::message(format!("unexpected tx-monitor message {t}"))),
         }
     }
@@ -209,6 +225,32 @@ fn read_tx(path: &str) -> Vec<u8> {
         Err(_) => text.trim().to_string(),
     };
     hex::decode(h).expect("hex")
+}
+
+/// A mempool entry is era-wrapped: [era, #6.24(bytes)]; return the transaction CBOR.
+fn unwrap_era_tx(raw: &[u8]) -> Vec<u8> {
+    let mut d = Decoder::new(raw);
+    if let Ok(Some(2)) = d.array() {
+        if d.u64().is_ok() {
+            if let Ok(t) = d.tag() {
+                if t.as_u64() == 24 {
+                    if let Ok(b) = d.bytes() {
+                        return b.to_vec();
+                    }
+                }
+            }
+        }
+    }
+    raw.to_vec()
+}
+
+/// Transaction id: blake2b-256 of the body, the transaction's first element.
+fn tx_id(tx: &[u8]) -> String {
+    let mut d = Decoder::new(tx);
+    d.array().expect("tx array");
+    let s = d.position();
+    d.skip().expect("body");
+    hex::encode(pallas_crypto::hash::Hasher::<256>::hash(&tx[s..d.position()]).as_ref())
 }
 
 fn pct(v: &mut [f64], p: f64) -> f64 {
@@ -328,6 +370,63 @@ async fn main() {
                 "bench {conns} connections: {} submissions ({acc} accepted, {rej} rejected) in {wall:.2} s = {:.1}/s; latency ms p50 {:.1}, p90 {:.1}, max {:.1} (wall includes handshakes)",
                 lat.len(), lat.len() as f64 / wall, pct(&mut lat.clone(), 0.5), pct(&mut lat.clone(), 0.9), pct(&mut lat, 1.0)
             );
+        }
+        "mempool" => {
+            // mempool SECONDS INTERVAL_S MANIFEST...: census of the node's mempool.
+            let secs: u64 = a[4].parse().unwrap();
+            let every: u64 = a[5].parse().unwrap();
+            let mut ours = std::collections::HashSet::new();
+            for m in &a[6..] {
+                let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(m).unwrap()).unwrap();
+                for t in v["txs"].as_array().unwrap() {
+                    ours.insert(t["tx_id"].as_str().unwrap().to_string());
+                }
+            }
+            let mut c = connect(&socket, magic).await;
+            let mut mo = ChannelBuffer::new(c.mo.take().unwrap());
+            let mut seen: std::collections::HashMap<String, (usize, &'static str)> = Default::default();
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_secs(secs) {
+                mo.send_msg_chunks(&Mon::Acquire).await.unwrap();
+                let _ = mo.recv_full_msg::<Mon>().await.unwrap();
+                let (mut n, mut no, mut nj, mut nx, mut bytes) = (0, 0, 0, 0, 0usize);
+                loop {
+                    mo.send_msg_chunks(&Mon::NextTx).await.unwrap();
+                    match mo.recv_full_msg::<Mon>().await.unwrap() {
+                        Mon::ReplyNextTx(Some(raw)) => {
+                            let tx = unwrap_era_tx(&raw);
+                            let id = tx_id(&tx);
+                            let class = if ours.contains(&id) { "ours" } else if tx.len() == 1300 { "1300-byte" } else { "other" };
+                            match class { "ours" => no += 1, "1300-byte" => nj += 1, _ => nx += 1 }
+                            n += 1;
+                            bytes += tx.len();
+                            seen.insert(id, (tx.len(), class));
+                        }
+                        Mon::ReplyNextTx(None) => break,
+                        _ => panic!("unexpected reply"),
+                    }
+                }
+                mo.send_msg_chunks(&Mon::Release).await.unwrap();
+                println!("{:6.0} s  mempool {n:5} txs {bytes:8} bytes: ours {no}, 1300-byte {nj}, other {nx}", t0.elapsed().as_secs_f64());
+                tokio::time::sleep(Duration::from_secs(every)).await;
+            }
+            let mut by: std::collections::BTreeMap<&str, (usize, usize)> = Default::default();
+            let mut other_sizes: std::collections::BTreeMap<usize, usize> = Default::default();
+            for (len, class) in seen.values() {
+                let e = by.entry(class).or_default();
+                e.0 += 1;
+                e.1 += len;
+                if *class == "other" {
+                    *other_sizes.entry(*len).or_default() += 1;
+                }
+            }
+            println!("distinct transactions seen: {}", seen.len());
+            for (class, (k, b)) in &by {
+                println!("  {class:10} {k:6} txs  {b:9} bytes");
+            }
+            let mut os: Vec<_> = other_sizes.into_iter().collect();
+            os.sort_by(|x, y| y.1.cmp(&x.1));
+            println!("  other, most common sizes (bytes: count): {:?}", &os[..os.len().min(15)]);
         }
         _ => panic!("unknown mode {mode}"),
     }

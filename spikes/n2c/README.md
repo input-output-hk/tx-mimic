@@ -23,6 +23,7 @@ $O "$CARDANO_NODE_SOCKET_PATH" 164 utxo TXINS.txt 300          # GetUTxOByTxIn, 
 $O "$CARDANO_NODE_SOCKET_PATH" 164 hastx TXID                  # TxMonitor HasTx, three id encodings
 $O "$CARDANO_NODE_SOCKET_PATH" 164 follow 600 TXID...          # mempool and UTxO#0 timeline, 500 ms polls
 $O "$CARDANO_NODE_SOCKET_PATH" 164 bench 8 7 TX_FILE...        # resubmit over 8 connections
+$O "$CARDANO_NODE_SOCKET_PATH" 164 mempool 240 15 MANIFEST...  # mempool census: ours / 1,300-byte / other
 ```
 
 `bench` with transactions already on chain spends nothing; with new ones, it spends tADA.
