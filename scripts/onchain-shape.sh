@@ -22,9 +22,10 @@ main() {
     echo "usage: bash $0 MANIFEST.json OUT.tsv [NAME_PREFIX] [SHAPE_TABLE]" >&2
     exit 2
   fi
-  local manifest="$1" out="$2" prefix="${3-t}" shape="${4:-data/poc/tx_shape.tsv.gz}"
+  local manifest="$1" out="$2" prefix="${3-t}" shape="${4:-}"
   local repo_root
   repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+  [[ -n "$shape" ]] || shape="$repo_root/data/poc/tx_shape.tsv.gz"
   [[ "${PGOPTIONS:-}" == *default_transaction_read_only=on* ]] || {
     echo "PGOPTIONS does not force read-only sessions; source a db-sync env file first" >&2; exit 1; }
 

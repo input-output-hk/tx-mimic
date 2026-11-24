@@ -12,38 +12,34 @@
 # `cardano-cli dijkstra transaction submit` for smoke tests. Note that
 # `cardano-cli latest` is Conway; Musashi (Dijkstra era) needs `dijkstra`.
 #
-# MATCH THE WEEK TO THE NETWORK. `version` must satisfy Musashi's
-# `MinNodeVersion` (https://book.play.dev.cardano.org/environments-pre/leios/config.json;
-# "11.2.0.164-rc-2026w44" on 2026-11-23) and follow the Musashi Operations
-# Book's recommendation (rc-2026w45 on 2026-11-23); a mismatched week can sync
-# and later reject blocks. To bump:
-#
-#   TAG=rc-2026wNN
-#   gh release view "$TAG" --repo input-output-hk/ouroboros-leios --json assets \
-#     --jq '.assets[] | select(.name|endswith(".tar.gz")) | "\(.name) \(.digest)"'
-#   python3 -c "import base64,sys; print('sha256-'+base64.b64encode(bytes.fromhex(sys.argv[1])).decode())" <hex>
-#   gh api "repos/input-output-hk/ouroboros-leios/contents/flake.lock?ref=$TAG" \
-#     -H "Accept: application/vnd.github.raw" | jq -r '.nodes["cardano-node-leios"].locked.rev'
-#
-# and update `version`, `rev` and both Linux hashes together.
+# THE LATEST WEEKLY RELEASE (design-history.md D25, superseding D17's rule of
+# following the Operations Book's recommended week). The pin moves with
+# `bash scripts/bump-musashi-node.sh`, which picks the newest rc-YYYYwNN
+# release, refuses one below Musashi's `MinNodeVersion`
+# (https://book.play.dev.cardano.org/environments-pre/leios/config.json),
+# rewrites `version`, `rev` and both Linux hashes below, refreshes the network
+# files in nix/musashi/, and prints the release notes: look for "respin" or
+# "resync" before committing a bump. The same pin is the dev shell's
+# cardano-cli, the leios-txgen image's cardano-cli and the musashi-node image's
+# node.
 {
   lib,
   stdenvNoCC,
   fetchurl,
 }:
 let
-  version = "rc-2026w45";
+  version = "rc-2026w47";
 
   # The intersectmbo/cardano-node commit (branch leios-prototype) this release
-  # was built from, per the release tag's flake.lock (checked 2026-11-23); the
+  # was built from, per the release tag's flake.lock (set by the bump script); the
   # install check confirms the binaries report it.
-  rev = "7b8ca5a178ee47a6f34be88de299ce936588bf9d";
+  rev = "b9c1dbea7dd2affa4fe06403720c09ffcdcc2c13";
 
   # Upstream's published asset digests (they match its .sha256 files), as SRI.
-  # x86_64-linux hex: 68cb77025be255cf46bee1686bdaaa7db633084a140263cbaec7b9fa7d5bb381
+  # x86_64-linux hex: 376ad933340a670f6f733d2f41d9f6d55824f69a50e4e1ee1d2889739a24948f
   srcs = {
-    x86_64-linux = "sha256-aMt3AlviVc9GvuFoa9qqfbYzCEoUAmPLrse5+n1bs4E=";
-    aarch64-linux = "sha256-9WoIKhgYKnuE/KFWgqkTV+VoAy4G52rJ6c6ADPzDEa0=";
+    x86_64-linux = "sha256-N2rZMzQKZw9vcz0vQdn21Vgk9ppQ5OHuHSiJc5oklI8=";
+    aarch64-linux = "sha256-L8v1xp72bL/qMnsghlr82y9/GzUfRf6OGwUnNPiAigc=";
   };
 
   inherit (stdenvNoCC.hostPlatform) system;

@@ -54,7 +54,7 @@ export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.
 MANIFEST="$RUN_DIR/manifest.json"
 SKEY="$RUN_DIR/run.skey"
 OUT="$RUN_DIR/sweep"
-WALLET="$(cat "$REPO_ROOT/keys/musashi-payment.address")"
+WALLET="$(cat "${KEYS_DIR:-$REPO_ROOT/keys}/musashi-payment.address")"
 [[ -S "$CARDANO_NODE_SOCKET_PATH" ]] || { echo "no node socket at $CARDANO_NODE_SOCKET_PATH" >&2; exit 1; }
 [[ -f "$MANIFEST" ]] || { echo "missing $MANIFEST" >&2; exit 1; }
 mkdir -p "$OUT"
@@ -66,7 +66,10 @@ if [[ ! -f "$SKEY" ]]; then
   (umask 077; "$TXFLOW" run-key --context "$RUN_DIR/musashi-context.yaml" --output "$SKEY" "$RUN_DIR/plan.yaml")
   chmod 600 "$SKEY"
 fi
-git -C "$REPO_ROOT" check-ignore -q "$SKEY" || { echo "$SKEY is not git-ignored; refusing" >&2; exit 1; }
+# In a checkout, the run key must never be committable (no such guard in the package).
+if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+  git -C "$REPO_ROOT" check-ignore -q "$SKEY" || { echo "$SKEY is not git-ignored; refusing" >&2; exit 1; }
+fi
 RUN_ADDR="$(jq -r .run_address "$MANIFEST")"
 VKEY="$OUT/run.vkey"
 cardano-cli key verification-key --signing-key-file "$SKEY" --verification-key-file "$VKEY"

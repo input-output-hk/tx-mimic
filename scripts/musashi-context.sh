@@ -32,12 +32,13 @@ DELAY="${2:-60}"
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MAGIC=164
-SKEY="$REPO_ROOT/keys/musashi-payment.skey"
-ADDR_FILE="$REPO_ROOT/keys/musashi-payment.address"
+KEYS_DIR="${KEYS_DIR:-$REPO_ROOT/keys}"
+SKEY="$KEYS_DIR/musashi-payment.skey"
+ADDR_FILE="$KEYS_DIR/musashi-payment.address"
 export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.socket}"
 
 [[ -S "$CARDANO_NODE_SOCKET_PATH" ]] || { echo "no node socket at $CARDANO_NODE_SOCKET_PATH" >&2; exit 1; }
-[[ -f "$SKEY" && -f "$ADDR_FILE" ]] || { echo "missing keys/musashi-payment.{skey,address}" >&2; exit 1; }
+[[ -f "$SKEY" && -f "$ADDR_FILE" ]] || { echo "missing $KEYS_DIR/musashi-payment.{skey,address}" >&2; exit 1; }
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 

@@ -13,7 +13,7 @@ cargo build --release -p txgen      # target/release/txgen
 cargo test -p txgen
 ```
 
-The original Haskell implementation (`src/`, `app/`, `test/`, built with `cabal build all`) remains as a reference until it is retired. For the same inputs and seed it writes byte-identical plans and reports (journal, 2026-11-24).
+The first implementation was Haskell; it was retired on 2026-11-24 after the Rust version wrote byte-identical plans and reports for the same inputs and seed (D24, D25; it is in git history).
 
 Plan 10,000 transactions over one hour from the proof-of-concept inputs in [data/poc/](data/poc/README.md):
 
@@ -86,6 +86,28 @@ After a run, `source musashi-dbsync.env` (read-only) and `bash scripts/onchain-s
 `bash scripts/onchain-timing.sh runs/RUN` does the same for timing: it follows each workload transaction from its scheduled time to its submission and its block, and summarizes the gaps between blocks ([sql/onchain_inclusion.sql.in](sql/onchain_inclusion.sql.in), [sql/onchain_blocks.sql.in](sql/onchain_blocks.sql.in)).
 
 Outside the agent container, run it inside `nix develop`. Cargo's build directory records absolute paths, so switching between the host and the container rebuilds `txgen` (a few seconds); `CARGO_TARGET_DIR=target-host` keeps the two apart.
+
+### Images and the pod (D25)
+
+Two images, built with Nix on the host ([nix/images.nix](nix/images.nix)):
+- `leios-txgen`: `txgen`, txflow with our patches, `cardano-cli`, `run-batch` and its steps, and the proof-of-concept data;
+- `musashi-node`: the Leios-prototype `cardano-node` at the pinned weekly release, with Musashi's network files ([nix/musashi/](nix/musashi/)).
+
+[deploy/leios-txgen.yaml](deploy/leios-txgen.yaml) runs both in one pod. They share the node's socket, so no ssh forward is needed. The node's chain database and ledger snapshots live in the named volume `musashi-node-state`, which survives rebuilds and `podman kube down`.
+
+```bash
+$(nix build --print-out-paths .#image-musashi-node) | podman load
+$(nix build --print-out-paths .#image-leios-txgen) | podman load
+bash deploy/create-secret.sh keys                      # the funding wallet as a Podman secret
+bash deploy/play.sh ~/leios-txgen-work                 # /work: run output and custom tables
+podman logs -f leios-txgen-node                        # wait for the node to sync
+podman exec leios-txgen-txgen cardano-cli dijkstra query tip --testnet-magic 164
+podman exec -it -e COUNT=28400 -e MAX_FEES_TADA=9500 leios-txgen-txgen run-batch x25
+```
+
+In the image, `run-batch`, `sweep-run`, `check-inclusion`, `onchain-timing` and `onchain-shape` are commands; settings are the environment variables documented in [scripts/run-batch.sh](scripts/run-batch.sh), set in the kube file or per run with `podman exec -e`. A custom shape table or timing spec goes in the work directory (`-e SHAPE=/work/table.tsv.gz`).
+
+The node follows the latest weekly Musashi release: `bash scripts/bump-musashi-node.sh` moves the pin and refreshes the network files, then rebuild the images. `bash scripts/check-packaging.sh` runs the checks that need no Nix build.
 
 ## Inputs
 

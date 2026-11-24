@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Submit a materialised txflow manifest to Musashi with cardano-cli, following
-# the plan's schedule. A stopgap until the Haskell submission client exists (D13).
+# the plan's schedule. The earlier submitter; `txflow replay` replaced it as the default (D23).
 #
 # Usage (from the repository root, with the forwarded socket in place):
 #   bash scripts/submit-manifest.sh PLAN.yaml MANIFEST.json LOG_DIR

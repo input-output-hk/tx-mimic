@@ -91,7 +91,29 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 - **Floating "latest" at build time** (for example `builtins.fetchurl` with no hash): impure, not reproducible, and it silently changes what a rebuild produces.
 - **Network files baked in with no override:** rejected, because the book can change them mid-week. They are baked in, pinned and refreshed by the bump script, with a mounted `/config` as the escape hatch.
 
+**Implemented (2026-11-24, 🤖; Brian: "Go ahead and implement D25 packaging").** The Nix code is written and passes everything the agent container can check without building. Building it, loading the images and running the pod are host-side (Brian).
+- **Order-of-work steps 1–4 are done:**
+  1. **Packaged mode for the scripts:** `LEIOS_TXGEN_WORK` (the working directory) and `KEYS_DIR`. The git guard and the cargo builds apply only in a checkout. Dry runs passed in a checkout and in a simulated package layout.
+  2. **Packages:** `nix/txgen.nix`, `nix/txflow.nix`, `nix/leios-txgen-scripts.nix`, a `cardano-cli`-only package, and `scripts/bump-musashi-node.sh`. Its first run moved the pin from `rc-2026w45` to `rc-2026w47`.
+  3. **Images and pod:** `nix/images.nix` (both images) and `deploy/leios-txgen.yaml` with `play.sh` and `create-secret.sh`.
+  4. **Haskell retired:** `src/`, `app/`, `test/`, `leios-txgen.cabal`, `cabal.project` and `scripts/compare-txgen.sh` removed. The flake lost GHC, cabal, the Haskell tools, the iohk-nix input and the Cardano C libraries.
+- **Deviations from the plan above, settled while building:**
+  - **Network files are committed** (`nix/musashi/`, about 32 KB, with a `SOURCES` checksum file), not fetched with `fetchurl` at build time. The bump script refreshes them, so a change on the book shows as a git diff, and a mid-week change never breaks a rebuild.
+  - **txflow comes from `builtins.fetchGit` at the submodule's commit**, not from the submodule. A flake's source excludes submodule contents, and a new flake input would need its own lock update. Two copies must follow the submodule: `txflowRev` in `flake.nix`, and the patched `Cargo.lock` in `nix/txflow/Cargo.lock` (patch 0002 changes it). `scripts/check-packaging.sh` checks both.
+  - **No `/data` mount:** custom tables and timing specs go in `/work`, which is mounted anyway (`-e SHAPE=/work/table.tsv.gz`).
+  - **The key secret is a Kubernetes `Secret`** that `deploy/create-secret.sh` pipes into `podman kube play`, holding both the signing key and the address. A plain `podman secret create` holds one file and cannot be mounted as a key directory.
+  - **One image tag, `latest`, for both images.** Versions are in OCI labels (txgen, txflow, the Musashi release and the node revision), so the kube file does not change with each bump.
+- **Found and fixed:** `scripts/apply-txflow-patches.sh` was no longer safe to run twice with three patches. It took a patch as applied if reversing it alone worked, which fails once a later patch edits the same lines (0003 after 0002). It now compares the submodule's working tree, as a git tree, with the tree after each prefix of the series, using a scratch index. Tested on a clean checkout, a repeat run, one patch applied, and an unrelated edit, which it refuses.
+- **Not verified here (needs the host):**
+  - Nix evaluation and the builds: `builtins.fetchGit` in pure evaluation, the vendored crates from both `Cargo.lock` files, and txgen's tests in the build sandbox;
+  - the images' contents and run-time behavior;
+  - Podman's handling of the kube `Secret`, the `emptyDir` socket volume and the `persistentVolumeClaim` named volume;
+  - the node's first sync into the volume.
+
 ### D24 — txgen in Rust; the Haskell implementation is a reference to check it against, then retired
+
+> [!TIP]
+> Retired on 2026-11-24 by D25: the Haskell code and `scripts/compare-txgen.sh` were removed (both are in git history), so the comparison this entry describes can no longer be rerun from the working tree.
 
 **Decision (Brian, 2026-11-24, accepting 🤖's assessment).** Port `txgen` (`plan` and `check`: the shape-table sampler, the timing model, the planner, the spec writer, the report and the fidelity check) from Haskell to Rust, as the crate `crates/txgen` in this repository, and run batches with it. This supersedes D13's choice of language, not its design: the commands, options, spec format, report and fidelity grading stay as D13, D14, D18, D20, D21 and D22 define them.
 

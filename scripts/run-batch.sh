@@ -4,6 +4,13 @@
 #
 # Usage (from the repository root, inside `nix develop`, with a node socket):
 #   bash scripts/run-batch.sh NAME [extra txgen plan options ...]
+# or, in the leios-txgen image (design-history.md D25), `run-batch NAME ...`.
+#
+# Two directories: the install root (this script's parent: the repository, or
+# share/leios-txgen in the package), which holds scripts/, sql/, analysis/ and
+# data/; and the working directory LEIOS_TXGEN_WORK [the install root], which
+# holds runs/, keys/ and the default node socket. In a checkout they are the
+# same, so nothing changes there.
 #
 # NAME becomes the run directory runs/YYYY-MM-DD-NAME (the local date; it must not
 # exist yet) and the txflow experiment leios-txgen-NAME. Extra arguments are
@@ -16,11 +23,14 @@
 #                  it must cover the wallet query (about 2 min), plan and materialise
 #   MAX_FEES_TADA [9000]  abort before submitting if the manifest's fees reach this
 #                  (AGENTS.md: runs under 10,000 tADA unrecovered need no extra approval)
-#   SHAPE [data/poc/tx_shape.tsv.gz]  TIMING [data/poc/timing.yaml]
-#   TXFLOW [vendor/txflow/target/release/txflow]  built with cargo if it does not run
-#   TXGEN [$CARGO_TARGET_DIR or target, /release/txgen]  txgen (Rust; D24), built with
-#                  cargo before every run (a no-op when it is up to date)
-#   CARDANO_NODE_SOCKET_PATH [./musashi.socket]
+#   SHAPE [data/poc/tx_shape.tsv.gz]  TIMING [data/poc/timing.yaml]  (in the install root)
+#   TXFLOW [vendor/txflow/target/release/txflow]  in a checkout, built with cargo if
+#                  it does not run; the package sets it
+#   TXGEN [$CARGO_TARGET_DIR or target, /release/txgen]  txgen (Rust; D24); in a
+#                  checkout, built with cargo before every run (a no-op when it is up
+#                  to date); the package sets it
+#   KEYS_DIR [WORK/keys]  musashi-payment.skey and musashi-payment.address
+#   CARDANO_NODE_SOCKET_PATH [WORK/musashi.socket]
 #   SUBMITTER [txflow]  `txflow`: `txflow fund` and `txflow replay` over N2C (D23),
 #                  which needs a txflow built with patches/txflow/0002; the plan's
 #                  releases are then `via: n2c`. `cli`: scripts/submit-manifest.sh
@@ -44,7 +54,7 @@
 #   7. sweep        scripts/sweep-run.sh
 #   8. summary      RUN_DIR/summary.txt, the facts the journal entry needs
 #
-# This spends tADA from keys/musashi-payment.skey.
+# This spends tADA from KEYS_DIR/musashi-payment.skey.
 #
 # No shebang: this container has no /usr/bin/env; invoke with `bash`.
 
@@ -61,7 +71,15 @@ fi
 NAME="$1"; shift
 EXTRA=("$@")
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$REPO_ROOT"
+WORK="$(cd "${LEIOS_TXGEN_WORK:-$REPO_ROOT}" && pwd)"
+cd "$WORK"
+# A file of the install root, relative when the install root is the working
+# directory (so a checkout's recorded commands stay as they were).
+installed() { if [[ "$WORK" == "$REPO_ROOT" ]]; then echo "$1"; else echo "$REPO_ROOT/$1"; fi; }
+# Inside a git checkout (where run keys must be git-ignored and the binaries
+# are built with cargo), or a package.
+CHECKOUT=0
+[[ -f "$REPO_ROOT/Cargo.toml" ]] && git -C "$REPO_ROOT" rev-parse --is-inside-work-tree > /dev/null 2>&1 && CHECKOUT=1
 
 COUNT="${COUNT:-10000}"
 DURATION="${DURATION:-1h}"
@@ -69,14 +87,15 @@ LAG="${LAG:-300s}"
 SEED="${SEED:-$(date +%s)}"
 START_DELAY_SLOTS="${START_DELAY_SLOTS:-300}"
 MAX_FEES_TADA="${MAX_FEES_TADA:-9000}"
-SHAPE="${SHAPE:-data/poc/tx_shape.tsv.gz}"
-TIMING="${TIMING:-data/poc/timing.yaml}"
+SHAPE="${SHAPE:-$(installed data/poc/tx_shape.tsv.gz)}"
+TIMING="${TIMING:-$(installed data/poc/timing.yaml)}"
+export KEYS_DIR="${KEYS_DIR:-$WORK/keys}"
 TXFLOW="${TXFLOW:-$REPO_ROOT/vendor/txflow/target/release/txflow}"
 SETTLE_TRIES="${SETTLE_TRIES:-6}"
 SUBMITTER="${SUBMITTER:-txflow}"
 REPLAY_CONNECTIONS="${REPLAY_CONNECTIONS:-4}"
 [[ "$SUBMITTER" == cli || "$SUBMITTER" == txflow ]] || { echo "SUBMITTER is cli or txflow" >&2; exit 2; }
-export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.socket}"
+export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$WORK/musashi.socket}"
 RUN_DIR="runs/$(date +%Y-%m-%d)-$NAME"
 EXPERIMENT="leios-txgen-$NAME"
 
@@ -108,23 +127,30 @@ submit_with_txflow() {
 }
 
 # 0. Preflight: tools, socket, keys, a fresh run directory.
-for tool in cardano-cli jq cargo git awk; do
+tools=(cardano-cli jq awk python3)
+(( CHECKOUT )) && tools+=(cargo git)
+for tool in "${tools[@]}"; do
   command -v "$tool" > /dev/null || { echo "$tool not on PATH (run inside nix develop)" >&2; exit 1; }
 done
 [[ -S "$CARDANO_NODE_SOCKET_PATH" ]] || { echo "no node socket at $CARDANO_NODE_SOCKET_PATH" >&2; exit 1; }
-[[ -f keys/musashi-payment.skey && -f keys/musashi-payment.address ]] || { echo "missing keys/musashi-payment.{skey,address}" >&2; exit 1; }
+[[ -f "$KEYS_DIR/musashi-payment.skey" && -f "$KEYS_DIR/musashi-payment.address" ]] || { echo "missing $KEYS_DIR/musashi-payment.{skey,address}" >&2; exit 1; }
 [[ ! -e "$RUN_DIR" ]] || { echo "$RUN_DIR exists; pick another NAME" >&2; exit 1; }
-git check-ignore -q "$RUN_DIR/run.skey" || { echo "$RUN_DIR is not git-ignored; refusing" >&2; exit 1; }
+# In a checkout, the run key written into RUN_DIR must never be committable.
+if (( CHECKOUT )); then
+  git check-ignore -q "$RUN_DIR/run.skey" || { echo "$RUN_DIR is not git-ignored; refusing" >&2; exit 1; }
+fi
 
-say "building txgen"
 if [[ -z "${TXGEN:-}" ]]; then
+  (( CHECKOUT )) || { echo "TXGEN is not set and this is not a checkout to build it in" >&2; exit 1; }
+  say "building txgen"
   cargo build --release --quiet -p txgen || { echo "txgen did not build" >&2; exit 1; }
   TXGEN="${CARGO_TARGET_DIR:-$REPO_ROOT/target}/release/txgen"
 fi
 if ! "$TXFLOW" --help > /dev/null 2>&1; then
+  (( CHECKOUT )) || { echo "$TXFLOW does not run" >&2; exit 1; }
   say "building txflow"
-  bash scripts/apply-txflow-patches.sh
-  cargo build --release --quiet --manifest-path vendor/txflow/Cargo.toml
+  bash "$REPO_ROOT/scripts/apply-txflow-patches.sh"
+  cargo build --release --quiet --manifest-path "$REPO_ROOT/vendor/txflow/Cargo.toml"
   TXFLOW="$REPO_ROOT/vendor/txflow/target/release/txflow"
 fi
 if [[ "$SUBMITTER" == txflow ]] && ! "$TXFLOW" replay --help > /dev/null 2>&1; then
@@ -138,7 +164,7 @@ exec > >(tee -a "$RUN_DIR/run-batch.log") 2>&1
 # 1. Context. The schedule starts START_DELAY_SLOTS (1-second slots) after the tip it reads.
 say "context ($RUN_DIR)"
 t_context="$(date -u +%s)"
-bash scripts/musashi-context.sh "$RUN_DIR" "$START_DELAY_SLOTS"
+bash "$REPO_ROOT/scripts/musashi-context.sh" "$RUN_DIR" "$START_DELAY_SLOTS"
 t_start=$(( t_context + START_DELAY_SLOTS ))
 START_HOUR="$(date -u -d "@$t_start" +'%H %M' | awk '{printf "%.4f", $1 + $2 / 60}')"
 (( $(date -u +%s) + 60 < t_start )) || { echo "the wallet query ate the start delay; raise START_DELAY_SLOTS" >&2; exit 1; }
@@ -173,14 +199,14 @@ say "$N_TXS transactions, fees $((FEES / 1000000)) tADA; schedule starts at $(da
 if [[ "$SUBMITTER" == txflow ]]; then
   submit_with_txflow
 else
-  bash scripts/submit-manifest.sh "$RUN_DIR/plan.yaml" "$RUN_DIR/manifest.json" "$RUN_DIR/log"
+  bash "$REPO_ROOT/scripts/submit-manifest.sh" "$RUN_DIR/plan.yaml" "$RUN_DIR/manifest.json" "$RUN_DIR/log"
 fi
 
 # 6. Inclusion, until every accepted transaction is on chain.
 missing=-1
 for (( try = 1; try <= SETTLE_TRIES; try++ )); do
   say "inclusion check $try of $SETTLE_TRIES"
-  bash scripts/check-inclusion.sh "$RUN_DIR/manifest.json" "$RUN_DIR/log" | tee "$RUN_DIR/inclusion.txt"
+  bash "$REPO_ROOT/scripts/check-inclusion.sh" "$RUN_DIR/manifest.json" "$RUN_DIR/log" | tee "$RUN_DIR/inclusion.txt"
   missing="$(awk -F': *' '/^accepted but not on chain/ { print $2 }' "$RUN_DIR/inclusion.txt")"
   [[ "$missing" == 0 ]] && break
   (( try < SETTLE_TRIES )) && sleep 120
@@ -190,10 +216,10 @@ done
 if [[ "${SKIP_SWEEP:-0}" == 1 ]]; then
   say "sweep skipped (SKIP_SWEEP=1)"
 elif [[ "$missing" != 0 ]]; then
-  say "sweep skipped: $missing accepted transactions are not on chain yet; run scripts/sweep-run.sh $RUN_DIR later"
+  say "sweep skipped: $missing accepted transactions are not on chain yet; run sweep-run.sh $RUN_DIR later"
 else
   say "sweep"
-  bash scripts/sweep-run.sh "$RUN_DIR"
+  bash "$REPO_ROOT/scripts/sweep-run.sh" "$RUN_DIR"
 fi
 
 # 8. Summary.

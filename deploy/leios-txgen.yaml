@@ -1,0 +1,102 @@
+# Podman kube file: a Musashi node and the leios-txgen toolbox in one pod
+# (design-history.md D25). The two containers share the node's socket through
+# an in-pod volume, so no ssh forward is needed.
+#
+# One-time setup (host, in the repository):
+#   $(nix build --print-out-paths .#image-musashi-node) | podman load
+#   $(nix build --print-out-paths .#image-leios-txgen) | podman load
+#   bash deploy/create-secret.sh keys        # musashi-payment.{skey,address} as a Podman secret
+#
+# Run (deploy/play.sh fills in the work directory's absolute path):
+#   bash deploy/play.sh WORK_DIR             # e.g. bash deploy/play.sh ~/leios-txgen-work
+#   podman logs -f leios-txgen-node          # the node; first sync takes a while
+#   podman exec leios-txgen-txgen cardano-cli dijkstra query tip --testnet-magic 164
+#   podman exec -it leios-txgen-txgen run-batch NAME          # once syncProgress is 100.00
+#   podman exec -it -e COUNT=28400 -e MAX_FEES_TADA=9500 leios-txgen-txgen run-batch x25
+#   podman exec -it leios-txgen-txgen bash   # txgen, txflow, cardano-cli, run-batch, ...
+#
+# Tear down (the node's state volume and the work directory are kept):
+#   podman kube down deploy/leios-txgen.yaml
+#
+# State: the node's chain database (immutable and volatile chunks and the
+# ledger snapshots) lives in the Podman named volume musashi-node-state,
+# created on first use and kept across `kube down`, image rebuilds and weekly
+# node bumps. `podman volume rm musashi-node-state` forces a full resync.
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: leios-txgen
+spec:
+  restartPolicy: Always
+  containers:
+    - name: node
+      image: localhost/musashi-node:latest
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - name: node-state
+          mountPath: /state
+        - name: ipc
+          mountPath: /ipc
+
+    - name: txgen
+      image: localhost/leios-txgen:latest
+      stdin: true
+      tty: true
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      env:
+        # Fixed by the pod's layout.
+        - name: LEIOS_TXGEN_WORK
+          value: /work
+        - name: KEYS_DIR
+          value: /keys
+        - name: CARDANO_NODE_SOCKET_PATH
+          value: /ipc/node.socket
+        # Batch defaults (scripts/run-batch.sh documents them all); override per
+        # run with `podman exec -e NAME=VALUE`. Own shape tables and timing specs
+        # go in the work directory: -e SHAPE=/work/my-table.tsv.gz.
+        - name: SUBMITTER
+          value: txflow
+        - name: REPLAY_CONNECTIONS
+          value: "4"
+        - name: COUNT
+          value: "10000"
+        - name: DURATION
+          value: 1h
+        - name: LAG
+          value: 300s
+        - name: MAX_FEES_TADA
+          value: "9000"
+      volumeMounts:
+        - name: work
+          mountPath: /work
+        - name: keys
+          mountPath: /keys
+          readOnly: true
+        - name: ipc
+          mountPath: /ipc
+
+  volumes:
+    # The node's chain database and ledger snapshots: a Podman named volume.
+    - name: node-state
+      persistentVolumeClaim:
+        claimName: musashi-node-state
+    # The node's socket, shared by the two containers.
+    - name: ipc
+      emptyDir: {}
+    # Run output (runs/), and any custom shape tables or timing specs.
+    # deploy/play.sh replaces this path with an absolute one.
+    - name: work
+      hostPath:
+        path: ./work
+        type: DirectoryOrCreate
+    # The funding wallet's key and address (deploy/create-secret.sh).
+    - name: keys
+      secret:
+        secretName: musashi-payment
