@@ -4,6 +4,12 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ---
 
+## 2026-11-25
+
+### Name a pod so it cannot collide with containers you did not create
+
+🤖 The first host run of `bash deploy/play.sh` (D25) terminated the agent's own claude-env container. That container was named `leios-txgen`, after the repository, and so was the pod in [deploy/leios-txgen.yaml](deploy/leios-txgen.yaml). Podman pods and containers draw on the host's names, and `podman kube play --replace` tears down whatever already holds the names it is about to use, without asking. The exact path inside Podman (pod name against container name) was not confirmed ❓🤖 **SCRUTINY**; the effect was. Fixes: the agent's container now runs as `leios-txgen-env`, and `deploy/play.sh` refuses to run when a container outside the `leios-txgen` pod is named `leios-txgen`, `leios-txgen-node` or `leios-txgen-txgen`. In general, check a name's owner before a `--replace` or `--force` command that acts on it, and do not give a deployment the same name as the repository: development containers are often named that way too.
+
 ## 2026-11-24
 
 ### Haskell's `showFFloat` and Rust's `{:.N}` round differently
