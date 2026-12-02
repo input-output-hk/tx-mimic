@@ -47,6 +47,13 @@ cli() { cardano-cli dijkstra "$@" --testnet-magic "$MAGIC"; }
 TIP_JSON="$(cli query tip)"
 ERA="$(jq -r .era <<<"$TIP_JSON")"
 TIP_SLOT="$(jq -r .slot <<<"$TIP_JSON")"
+# The schedule starts DELAY slots after the later of the tip and the
+# wall-clock slot: the tip can trail the clock by a gap between blocks (166 s
+# on 2026-12-02, which started that run 2.4 min before the time run-batch.sh
+# announced). Musashi's slots are 1 s from the Shelley genesis systemStart.
+SYSTEM_START="${SYSTEM_START:-$(jq -r .systemStart "$REPO_ROOT/nix/musashi/shelley-genesis.json")}"
+NOW_SLOT=$(( $(date -u +%s) - $(date -u -d "$SYSTEM_START" +%s) ))
+BASE_SLOT=$(( NOW_SLOT > TIP_SLOT ? NOW_SLOT : TIP_SLOT ))
 [[ "$ERA" == "Dijkstra" ]] || { echo "node reports era $ERA, expected Dijkstra" >&2; exit 1; }
 
 cli query protocol-parameters --out-file "$OUT_DIR/musashi-pparams.json"
@@ -62,16 +69,16 @@ UTXOS="$(cli query utxo --address "$(cat "$ADDR_FILE")" --output-json |
 
 {
   echo "# txflow chain context for Musashi, written by scripts/musashi-context.sh"
-  echo "# at $(date -u +%Y-%m-%dT%H:%M:%SZ) from node tip slot $TIP_SLOT. Rebuild before a real run."
+  echo "# at $(date -u +%Y-%m-%dT%H:%M:%SZ) from node tip slot $TIP_SLOT (wall-clock slot $NOW_SLOT). Rebuild before a real run."
   echo "network: testnet"
   echo "magic: $MAGIC"
   echo "era: dijkstra"
   echo "pparams_file: musashi-pparams.json"
-  echo "slots: { start: $((TIP_SLOT + DELAY)), tip: $TIP_SLOT }"
+  echo "slots: { start: $((BASE_SLOT + DELAY)), tip: $TIP_SLOT }"
   echo "funding:"
   echo "  signing_key_file: $SKEY"
   echo "  utxos:"
   echo "$UTXOS"
 } > "$OUT_DIR/musashi-context.yaml"
 
-echo "wrote $OUT_DIR/musashi-context.yaml (tip slot $TIP_SLOT, $(grep -c 'utxo:' "$OUT_DIR/musashi-context.yaml") funding UTxOs)" >&2
+echo "wrote $OUT_DIR/musashi-context.yaml (tip slot $TIP_SLOT, $(( NOW_SLOT - TIP_SLOT )) s behind the clock; $(grep -c 'utxo:' "$OUT_DIR/musashi-context.yaml") funding UTxOs)" >&2

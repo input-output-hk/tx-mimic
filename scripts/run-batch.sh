@@ -124,6 +124,7 @@ CENSUS_SIZES="${CENSUS_SIZES:-}"
 LATE_MS="${LATE_MS:-10000}"
 SYSTEM_START="${SYSTEM_START:-$(jq -r .systemStart "$(installed nix/musashi/shelley-genesis.json)" 2>/dev/null || true)}"
 [[ "$SYSTEM_START" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] || { echo "no SYSTEM_START (Shelley genesis systemStart); set it" >&2; exit 2; }
+export SYSTEM_START   # musashi-context.sh starts the schedule from the wall-clock slot
 if [[ "$SUBMITTER" == txflow && "$CENSUS" == 1 ]] && (( REPLAY_CONNECTIONS + 1 > 8 )); then
   echo "REPLAY_CONNECTIONS=$REPLAY_CONNECTIONS plus the census exceeds 8 node connections; lower it or set CENSUS=0" >&2; exit 2
 fi
@@ -262,11 +263,13 @@ quiet_gate
 mkdir -p "$RUN_DIR"
 exec > >(tee -a "$RUN_DIR/run-batch.log") 2>&1
 
-# 1. Context. The schedule starts START_DELAY_SLOTS (1-second slots) after the tip it reads.
+# 1. Context. The schedule starts START_DELAY_SLOTS (1-second slots) after the
+# later of the tip and the wall-clock slot; t_start is that slot's time.
 say "context ($RUN_DIR)"
-t_context="$(date -u +%s)"
 bash "$REPO_ROOT/scripts/musashi-context.sh" "$RUN_DIR" "$START_DELAY_SLOTS"
-t_start=$(( t_context + START_DELAY_SLOTS ))
+start_slot="$(sed -n 's/^slots: { start: \([0-9]*\),.*/\1/p' "$RUN_DIR/musashi-context.yaml")"
+[[ "$start_slot" =~ ^[0-9]+$ ]] || { echo "no start slot in $RUN_DIR/musashi-context.yaml" >&2; exit 1; }
+t_start=$(( $(date -u -d "$SYSTEM_START" +%s) + start_slot ))
 START_HOUR="$(date -u -d "@$t_start" +'%H %M' | awk '{printf "%.4f", $1 + $2 / 60}')"
 (( $(date -u +%s) + 60 < t_start )) || { echo "the wallet query ate the start delay; raise START_DELAY_SLOTS" >&2; exit 1; }
 
