@@ -4,6 +4,12 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ---
 
+## 2026-12-02
+
+### Read a weekly release's notes before pinning it: a release can be withdrawn in place
+
+🤖 The newest Musashi node release, `rc-2026w48`, was the newest tag on GitHub and above Musashi's `MinNodeVersion`, so `bash scripts/bump-musashi-node.sh` pinned it. Its notes, edited after publication, began with a `> [!CAUTION]` callout: incompatible with the plutusv4 sub-transactions used on Musashi, "Run `2026w47` or await `2026w49`". The script printed the notes only after changing the pin, and the pin was reverted by hand. Neither the tag list nor `MinNodeVersion` shows such a warning. Fix: the script now reads the notes first and refuses a release whose notes carry a CAUTION callout unless `FORCE=1`. The callout convention is the maintainers' habit, not a promise, so still read the notes it prints.
+
 ## 2026-11-25
 
 ### Name a pod so it cannot collide with containers you did not create

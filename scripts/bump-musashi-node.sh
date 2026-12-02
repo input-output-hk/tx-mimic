@@ -9,10 +9,13 @@
 # Usage (from the repository root; needs gh, curl, jq, python3):
 #   bash scripts/bump-musashi-node.sh            # the newest rc-YYYYwNN release
 #   bash scripts/bump-musashi-node.sh rc-2026w47 # a given tag
+#   FORCE=1 bash scripts/bump-musashi-node.sh rc-2026w48  # despite a CAUTION
 #
-# It refuses a tag below the network's MinNodeVersion, prints the release
-# notes (look for "respin" or "resync" before committing) and the diff
-# summary, and changes nothing outside the two places above. Commit the bump on
+# It refuses a tag below the network's MinNodeVersion, and a release whose
+# notes carry a `> [!CAUTION]` callout (rc-2026w48's said "Run 2026w47 or
+# await 2026w49"; lessons-learned.md, 2026-12-02) unless FORCE=1. It prints the
+# release notes (look for "respin" or "resync" before committing) and the
+# diff summary, and changes nothing outside the two places above. Commit the bump on
 # its own, then rebuild the images on the host.
 #
 # No shebang: this container has no /usr/bin/env; invoke with `bash`.
@@ -42,6 +45,19 @@ MIN_TAG="$(grep -oE 'rc-[0-9]{4}w[0-9]{2}' <<< "$MIN" || true)"
 if [[ -n "$MIN_TAG" && "$TAG" < "$MIN_TAG" ]]; then
   echo "$TAG is below Musashi's MinNodeVersion $MIN; refusing" >&2
   exit 1
+fi
+
+# Releases the maintainers have since warned against carry a CAUTION callout
+# in their notes; refuse those before changing anything.
+NOTES="$(gh release view "$TAG" --repo "$REPO" --json body --jq .body)"
+if grep -q '^> \[!CAUTION\]' <<< "$NOTES"; then
+  echo "the $TAG release notes carry a CAUTION:" >&2
+  awk '/^> \[!CAUTION\]/ { on = 1 } on && !/^>/ { exit } on' <<< "$NOTES" >&2
+  if [[ "${FORCE:-0}" != 1 ]]; then
+    echo "refusing; pin an earlier tag, wait for the next release, or rerun with FORCE=1" >&2
+    exit 1
+  fi
+  echo "FORCE=1: continuing anyway" >&2
 fi
 
 TMP="$(mktemp -d)"
@@ -100,6 +116,6 @@ for f in "${files[@]}"; do cp "$TMP/$f" "$NET/$f"; done
 echo "pinned $TAG (leios-prototype $REV); network files: ${files[*]}"
 echo
 echo "---- release notes for $TAG (check for a respin or resync before committing) ----"
-gh release view "$TAG" --repo "$REPO" --json body --jq .body
+printf '%s\n' "$NOTES"
 echo "----"
 git -C "$ROOT" status --short -- nix/
