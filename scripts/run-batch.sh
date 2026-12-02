@@ -185,7 +185,7 @@ say "materialise"
 say "fidelity check against the manifest"
 if ! "$TXGEN" check "${INPUTS[@]}" --manifest "$RUN_DIR/manifest.json" --report "$RUN_DIR/fidelity.yaml"; then
   [[ "${ALLOW_FIDELITY_FAIL:-0}" == 1 ]] || { echo "fidelity fails (see $RUN_DIR/fidelity.yaml); ALLOW_FIDELITY_FAIL=1 submits anyway" >&2; exit 1; }
-  say "fidelity fails; submitting anyway (ALLOW_FIDELITY_FAIL=1)"
+  say "fidelity fails; continuing anyway (ALLOW_FIDELITY_FAIL=1)"
 fi
 FEES="$(jq '[.txs[].fee] | add' "$RUN_DIR/manifest.json")"
 N_TXS="$(jq '.txs | length' "$RUN_DIR/manifest.json")"
