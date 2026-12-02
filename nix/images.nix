@@ -133,9 +133,13 @@ in
         "CARDANO_NODE_SOCKET_PATH=/ipc/node.socket"
       ];
       # A toolbox: work happens through `podman exec` (run-batch, txgen, txflow).
+      # As PID 1, a bare `sleep infinity` ignores SIGTERM, so every
+      # `kube play --replace` or `kube down` waited 10 s for SIGKILL; bash
+      # exits on TERM.
       Cmd = [
-        "/bin/sleep"
-        "infinity"
+        "/bin/bash"
+        "-c"
+        "trap 'exit 0' TERM INT; sleep infinity & wait"
       ];
       Volumes = {
         "/work" = { };
