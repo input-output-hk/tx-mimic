@@ -110,6 +110,8 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
   - Podman's handling of the kube `Secret`, the `emptyDir` socket volume and the `persistentVolumeClaim` named volume;
   - the node's first sync into the volume.
 
+**Verified on the host (2026-12-02, 🤖 from Brian's runs).** Brian built every flake output and both images, and ran the pod with `deploy/play.sh`; `flake.lock` dropped iohk-nix in its own commit. The node synced into the `musashi-node-state` volume, and three batches ran through the pod: a dry run, a 300-transaction smoke batch and a 28,400-transaction, one-hour 25× batch, all accepted and on chain, with the keys from the kube `Secret` and the socket shared through the `emptyDir` ([journal/2026-12.md](journal/2026-12.md)). Two fixes came out of it: `deploy/play.sh` refuses to `--replace` a container outside the pod (it removed the agent's own container on the first run), and `scripts/bump-musashi-node.sh` refuses a release whose notes carry a CAUTION (rc-2026w48). Still not exercised: the on-chain comparisons in the pod (Musashi's db-sync is down) and a bump that needs a resync.
+
 ### D24 — txgen in Rust; the Haskell implementation is a reference to check it against, then retired
 
 > [!TIP]

@@ -41,7 +41,9 @@ musashi.socket
 *.address
 
 # Musashi run artifacts (plans, manifests, contexts, submission logs); summarized in the journal.
+# /tmp/ holds run directories copied in from the host for analysis.
 /runs/
+/tmp/
 
 # Rust build output of spikes (spikes/*/target).
 /spikes/*/target/
