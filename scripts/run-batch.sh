@@ -39,6 +39,24 @@
 #   REPLAY_CONNECTIONS [4]  submitting connections for SUBMITTER=txflow (1-7)
 #   SKIP_SWEEP=1   leave the funds at the run address
 #   DRY_RUN=1      stop after step 4: nothing is submitted
+#   Quiet-network gate (step 0, before anything is planned; design-history.md D26):
+#   QUIET_WINDOWS ['']  other load's quiet periods, PERIOD@START-END in UTC (see
+#                  scripts/quiet_window.py); John's 4-hourly load on Musashi is
+#                  4h@02:05-04:00. The whole run (START_DELAY_SLOTS + DURATION +
+#                  LAG + QUIET_MARGIN [10m]) must fit inside one window
+#   MEMPOOL_MAX_PCT [25]  the node's mempool must be at most this full (one
+#                  `txflow mempool` sample); 100 turns the check off
+#   WAIT_FOR_QUIET=1  wait (sleeping, re-checking) instead of refusing
+#   Census and report (steps 5 and 8):
+#   CENSUS [1]     with SUBMITTER=txflow, sample the mempool every CENSUS_EVERY [30s]
+#                  during the replay, counting our transactions and others'
+#                  (log/mempool.tsv; one more node connection, so at most 7 replay
+#                  connections); CENSUS_SIZES ['']: space-separated sizes in bytes
+#                  to count as their own class (John's load: 1300)
+#   LATE_MS [10000]  a workload send this much after its scheduled time is late
+#   SYSTEM_START [systemStart of the packaged Musashi Shelley genesis]  for slot times
+#   The report (report.txt, report-windows.tsv) needs no db-sync; the db-sync
+#   comparisons (scripts/onchain-timing.sh, onchain-shape.sh) are optional extras.
 #   ALLOW_FIDELITY_FAIL=1  submit even if the fidelity check fails. Its bounds do
 #                  not widen for small samples, so test batches of a few hundred
 #                  transactions usually fail it (300 over 10 min: size KS 0.106 > 0.10).
@@ -52,7 +70,8 @@
 #   6. inclusion    scripts/check-inclusion.sh, repeated until every accepted
 #                   transaction is on chain (or SETTLE_TRIES [6] checks, 2 min apart)
 #   7. sweep        scripts/sweep-run.sh
-#   8. summary      RUN_DIR/summary.txt, the facts the journal entry needs
+#   8. summary      RUN_DIR/summary.txt, the facts the journal entry needs, and
+#                   RUN_DIR/report.txt from scripts/run_report.py (no db-sync)
 #
 # This spends tADA from KEYS_DIR/musashi-payment.skey.
 #
@@ -95,6 +114,19 @@ SETTLE_TRIES="${SETTLE_TRIES:-6}"
 SUBMITTER="${SUBMITTER:-txflow}"
 REPLAY_CONNECTIONS="${REPLAY_CONNECTIONS:-4}"
 [[ "$SUBMITTER" == cli || "$SUBMITTER" == txflow ]] || { echo "SUBMITTER is cli or txflow" >&2; exit 2; }
+MAGIC="${MAGIC:-164}"
+QUIET_WINDOWS="${QUIET_WINDOWS:-}"
+QUIET_MARGIN="${QUIET_MARGIN:-10m}"
+MEMPOOL_MAX_PCT="${MEMPOOL_MAX_PCT:-25}"
+CENSUS="${CENSUS:-1}"
+CENSUS_EVERY="${CENSUS_EVERY:-30s}"
+CENSUS_SIZES="${CENSUS_SIZES:-}"
+LATE_MS="${LATE_MS:-10000}"
+SYSTEM_START="${SYSTEM_START:-$(jq -r .systemStart "$(installed nix/musashi/shelley-genesis.json)" 2>/dev/null || true)}"
+[[ "$SYSTEM_START" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] || { echo "no SYSTEM_START (Shelley genesis systemStart); set it" >&2; exit 2; }
+if [[ "$SUBMITTER" == txflow && "$CENSUS" == 1 ]] && (( REPLAY_CONNECTIONS + 1 > 8 )); then
+  echo "REPLAY_CONNECTIONS=$REPLAY_CONNECTIONS plus the census exceeds 8 node connections; lower it or set CENSUS=0" >&2; exit 2
+fi
 export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$WORK/musashi.socket}"
 RUN_DIR="runs/$(date +%Y-%m-%d)-$NAME"
 EXPERIMENT="leios-txgen-$NAME"
@@ -111,10 +143,21 @@ submit_with_txflow() {
   common=(--manifest "$RUN_DIR/manifest.json" --context "$RUN_DIR/musashi-context.yaml" --socket "$CARDANO_NODE_SOCKET_PATH")
   say "fund (txflow)"
   "$TXFLOW" fund "$RUN_DIR/plan.yaml" "${common[@]}" --events "$log/fund-events.jsonl"
-  say "replay (txflow, $REPLAY_CONNECTIONS connections)"
+  local census_pid=""
+  if [[ "$CENSUS" == 1 ]]; then
+    local sizes=() s
+    for s in $CENSUS_SIZES; do sizes+=(--size "$s"); done
+    "$TXFLOW" mempool --socket "$CARDANO_NODE_SOCKET_PATH" --magic "$MAGIC" --manifest "$RUN_DIR/manifest.json" \
+      "${sizes[@]}" --every "$CENSUS_EVERY" --for 24h -o "$log/mempool.tsv" 2> "$log/mempool.err" &
+    census_pid=$!
+    # shellcheck disable=SC2064  # the pid is fixed now
+    trap "kill $census_pid 2> /dev/null || true" EXIT
+  fi
+  say "replay (txflow, $REPLAY_CONNECTIONS connections${census_pid:+, mempool census every $CENSUS_EVERY})"
   local rc=0
   "$TXFLOW" replay "$RUN_DIR/plan.yaml" "${common[@]}" --connections "$REPLAY_CONNECTIONS" \
     --retry-missing-inputs 15m --events "$log/events.jsonl" --results "$log/results.json" || rc=$?
+  if [[ -n "$census_pid" ]]; then kill "$census_pid" 2> /dev/null || true; wait "$census_pid" 2> /dev/null || true; trap - EXIT; fi
   jq -r 'select(.event == "start") | "schedule started at \(.utc) (tip slot \(.tip_slot))"' "$log/events.jsonl" >&2
   {
     printf 'name\ttx_id\tscheduled_ms\tfirst_ms\tlast_ms\tattempts\tresult\n'
@@ -124,6 +167,63 @@ submit_with_txflow() {
                    else "error: \(.outcome) \(.causes | join(", ")) \(.reason // "")" end)] | @tsv' "$log/results.json"
   } > "$log/submissions.tsv"
   (( rc == 0 )) || { echo "txflow replay failed (exit $rc); see $log/events.jsonl" >&2; exit "$rc"; }
+}
+
+# 0b. Quiet-network gate: the whole run inside a quiet window of other load, and
+# an emptyish mempool, before anything is planned (D26). Waits or refuses; a
+# dry run only reports what it would do.
+quiet_gate() {
+  local needed now verdict line fill inwin
+  # refuse MESSAGE: stop, or in a dry run say what would have stopped the run.
+  refuse() {
+    if [[ "${DRY_RUN:-0}" == 1 ]]; then say "dry run, gate would refuse: $1"; return 0; fi
+    echo "$1" >&2; exit 1
+  }
+  needed=$(( START_DELAY_SLOTS + $(dur_s "$DURATION") + $(dur_s "$LAG") + $(dur_s "$QUIET_MARGIN") ))
+  while :; do
+    inwin=""
+    if [[ -n "$QUIET_WINDOWS" ]]; then
+      inwin=", inside a quiet window"
+      now="$(date -u +%s)"
+      verdict="$(python3 -I "$REPO_ROOT/scripts/quiet_window.py" "$QUIET_WINDOWS" "$now" "$needed")" || true
+      case "$verdict" in
+        fits) ;;
+        never) refuse "no window in QUIET_WINDOWS=$QUIET_WINDOWS holds this run ($needed s); shorten it or clear QUIET_WINDOWS"; inwin="" ;;
+        wait\ *)
+          read -r _ secs at <<< "$verdict"
+          if [[ "${WAIT_FOR_QUIET:-0}" != 1 || "${DRY_RUN:-0}" == 1 ]]; then
+            refuse "the run ($(( needed / 60 )) min with margins) does not fit the current quiet window (QUIET_WINDOWS=$QUIET_WINDOWS); it can start at $at. Set WAIT_FOR_QUIET=1 to wait, or QUIET_WINDOWS= to ignore"
+            inwin=""
+          else
+            say "waiting until $at for a quiet window that holds the whole run ($(( needed / 60 )) min)"
+            sleep "$secs"; continue
+          fi ;;
+        *) echo "quiet_window.py: unexpected '$verdict'" >&2; exit 1 ;;
+      esac
+    fi
+    if (( MEMPOOL_MAX_PCT < 100 )); then
+      line="$("$TXFLOW" mempool --socket "$CARDANO_NODE_SOCKET_PATH" --magic "$MAGIC" 2> /dev/null | awk -F'\t' 'NR == 2')" || true
+      [[ -n "$line" ]] || { echo "could not sample the mempool (txflow mempool); MEMPOOL_MAX_PCT=100 skips the check" >&2; exit 1; }
+      fill="$(awk -F'\t' '{ printf "%d", 100 * $3 / $2 }' <<< "$line")"
+      if (( fill > MEMPOOL_MAX_PCT )); then
+        if [[ "${WAIT_FOR_QUIET:-0}" != 1 || "${DRY_RUN:-0}" == 1 ]]; then
+          refuse "the node's mempool is $fill% full (MEMPOOL_MAX_PCT=$MEMPOOL_MAX_PCT); set WAIT_FOR_QUIET=1 to wait"
+          break
+        fi
+        say "mempool $fill% full (> $MEMPOOL_MAX_PCT%); checking again in 60 s"
+        sleep 60; continue
+      fi
+      say "mempool $fill% full$inwin: go"
+    fi
+    break
+  done
+}
+# Seconds in 1h, 10m, 300s or a bare number (txgen's duration forms).
+dur_s() {
+  local v="$1"
+  case "$v" in
+    *h) echo $(( ${v%h} * 3600 )) ;; *m) echo $(( ${v%m} * 60 )) ;; *s) echo "${v%s}" ;; *) echo "$v" ;;
+  esac
 }
 
 # 0. Preflight: tools, socket, keys, a fresh run directory.
@@ -158,6 +258,7 @@ if [[ "$SUBMITTER" == txflow ]] && ! "$TXFLOW" replay --help > /dev/null 2>&1; t
   echo "cargo build --release --manifest-path vendor/txflow/Cargo.toml" >&2
   exit 1
 fi
+quiet_gate
 mkdir -p "$RUN_DIR"
 exec > >(tee -a "$RUN_DIR/run-batch.log") 2>&1
 
@@ -234,6 +335,7 @@ fi
               END { asort(d); printf "submitted:  %d; accepted %d, rejected %d, retried %d; workload start lag p50 %d ms, p99 %d ms, max %d ms\n",
                     n, r["accepted"], r["rejected"], re, d[int(w * .5)], d[int(w * .99)], d[w] }' "$RUN_DIR/log/submissions.tsv"
   echo "inclusion:  $(head -1 "$RUN_DIR/inclusion.txt"); accepted but not on chain: $missing"
+  python3 -I "$REPO_ROOT/scripts/run_report.py" "$RUN_DIR" "$SYSTEM_START" --late-ms "$LATE_MS" --summary || echo "report:     failed (scripts/run_report.py)"
   if [[ -f "$RUN_DIR/sweep/sweep.tsv" ]]; then
     sweep_fees=0
     for f in "$RUN_DIR"/sweep/*.signed; do
@@ -245,6 +347,8 @@ fi
     echo "swept:      no"
   fi
 } | tee "$RUN_DIR/summary.txt" >&2
+python3 -I "$REPO_ROOT/scripts/run_report.py" "$RUN_DIR" "$SYSTEM_START" --late-ms "$LATE_MS" > /dev/null \
+  && say "report: $RUN_DIR/report.txt (by 5-minute window: $RUN_DIR/report-windows.tsv)"
 say "done"
 }
 

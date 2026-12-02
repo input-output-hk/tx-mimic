@@ -5,12 +5,6 @@ dev-env.sh
 result
 result-*
 
-# Haskell
-dist-newstyle/
-dist-host/
-.ghc.environment.*
-cabal.project.local*
-
 # Secrets and keys: never commit.
 *.skey
 *.vkey

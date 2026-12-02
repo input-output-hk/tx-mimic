@@ -61,7 +61,8 @@ The report grades each shape column (Kolmogorov–Smirnov distance to the table;
 
 ### Running a batch on Musashi
 
-One command runs a whole batch:
+One command runs a whole batch. Nothing in it needs db-sync:
+0. checks that the network is quiet enough: the whole run fits a quiet window of other known load (`QUIET_WINDOWS`), and the node's mempool is at most `MEMPOOL_MAX_PCT` (25%) full; it refuses otherwise, or waits with `WAIT_FOR_QUIET=1`;
 1. builds a chain context from the node;
 2. plans, with the start hour set to the schedule's real start;
 3. materialises the plan with txflow;
@@ -69,7 +70,7 @@ One command runs a whole batch:
 5. submits on schedule, retrying children whose parents are not yet spendable;
 6. waits until every accepted transaction is on chain;
 7. sweeps the run address back to the wallet (burning leftover tokens);
-8. writes `summary.txt`.
+8. writes `summary.txt` and `report.txt` (below).
 
 ```bash
 export CARDANO_NODE_SOCKET_PATH=/path/to/musashi.socket   # default ./musashi.socket
@@ -81,7 +82,11 @@ It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cl
 
 **Submitter.** By default (`SUBMITTER=txflow`, since 2026-11-24) txflow's own `fund` and `replay` submit over N2C ([design-history.md](design-history.md) D23; [patches/txflow/0002](patches/txflow/0002-Add-fund-and-replay-over-N2C-LocalTxSubmission.patch), applied by `bash scripts/apply-txflow-patches.sh`). `SUBMITTER=cli` sends each transaction through `cardano-cli` instead ([scripts/submit-manifest.sh](scripts/submit-manifest.sh), at most 8 calls at once: `NODE_SLOTS`). The txflow submitter keeps 4 long-lived connections plus one observer (`REPLAY_CONNECTIONS`), refuses to start while the node's mempool is over 90% full, and writes `log/events.jsonl` and `log/results.json`, plus `log/submissions.tsv` in the same format as the `cardano-cli` path. `txflow mempool` (patch 0003) logs the node's mempool size, and optionally a census of whose transactions are in it, over one connection: for example `vendor/txflow/target/release/txflow mempool --socket musashi.socket --magic 164 --size 1300` for one sample before a run.
 
-After a run, `source musashi-dbsync.env` (read-only) and `bash scripts/onchain-shape.sh runs/RUN/manifest.json runs/RUN/onchain-shape.tsv` compare the transactions as included on chain with the shape table ([sql/onchain_shape.sql.in](sql/onchain_shape.sql.in)).
+**Quiet windows.** Other load on the network delays a run's sends: on 2026-12-02 a 25× run overlapped John's load, the mempool filled, and 37% of sends went out more than 10 s late ([journal/2026-12.md](journal/2026-12.md)). `QUIET_WINDOWS` describes such load as a repeating cycle in UTC, `PERIOD@START-END` for the quiet part ([scripts/quiet_window.py](scripts/quiet_window.py)); John's on Musashi is `4h@02:05-04:00`, which the pod sets. The run with its start delay, lag and a 10-minute margin (`QUIET_MARGIN`) must fit inside one window. `WAIT_FOR_QUIET=1` sleeps until it does.
+
+**The run report** (`report.txt`, `report-windows.tsv`; [scripts/run_report.py](scripts/run_report.py)) comes from the run's own logs: send lag and the share of late sends (`LATE_MS`, 10 s), inclusion latency from the on-chain slots txflow logged (it matched db-sync's within a second on 2026-11-24's run), and the mempool's fill, overall and by 5-minute window. During the replay a census (`CENSUS=1`, every 30 s, one more node connection) samples whose transactions are in the mempool: ours, a size class such as John's 1,300-byte transactions (`CENSUS_SIZES`), and others. `bash scripts/run-report.sh runs/RUN` reruns it.
+
+**Optional, with db-sync.** What the report cannot see is block-level: block sizes and gaps, and whether a transaction came in a ranking block or through an endorser-block certificate. With a db-sync instance, `source musashi-dbsync.env` (read-only) and `bash scripts/onchain-shape.sh runs/RUN/manifest.json runs/RUN/onchain-shape.tsv` compare the transactions as included on chain with the shape table ([sql/onchain_shape.sql.in](sql/onchain_shape.sql.in)).
 
 `bash scripts/onchain-timing.sh runs/RUN` does the same for timing: it follows each workload transaction from its scheduled time to its submission and its block, and summarizes the gaps between blocks ([sql/onchain_inclusion.sql.in](sql/onchain_inclusion.sql.in), [sql/onchain_blocks.sql.in](sql/onchain_blocks.sql.in)).
 
@@ -102,12 +107,12 @@ bash deploy/create-secret.sh keys                      # the funding wallet as a
 bash deploy/play.sh ~/leios-txgen-work                 # /work: run output and custom tables
 podman logs -f leios-txgen-node                        # wait for the node to sync
 podman exec leios-txgen-txgen cardano-cli dijkstra query tip --testnet-magic 164
-podman exec -it -e COUNT=28400 -e MAX_FEES_TADA=9500 leios-txgen-txgen run-batch x25
+podman exec -it -e COUNT=28400 -e MAX_FEES_TADA=9500 -e WAIT_FOR_QUIET=1 leios-txgen-txgen run-batch x25
 ```
 
-In the image, `run-batch`, `sweep-run`, `check-inclusion`, `onchain-timing` and `onchain-shape` are commands; settings are the environment variables documented in [scripts/run-batch.sh](scripts/run-batch.sh), set in the kube file or per run with `podman exec -e`. A custom shape table or timing spec goes in the work directory (`-e SHAPE=/work/table.tsv.gz`).
+In the image, `run-batch`, `run-report`, `sweep-run`, `check-inclusion` and the optional db-sync comparisons `onchain-timing` and `onchain-shape` are commands; settings are the environment variables documented in [scripts/run-batch.sh](scripts/run-batch.sh), set in the kube file or per run with `podman exec -e`. A custom shape table or timing spec goes in the work directory (`-e SHAPE=/work/table.tsv.gz`).
 
-The node follows the latest weekly Musashi release: `bash scripts/bump-musashi-node.sh` moves the pin and refreshes the network files, then rebuild the images. `bash scripts/check-packaging.sh` runs the checks that need no Nix build.
+The node follows the latest weekly Musashi release: `bash scripts/bump-musashi-node.sh` moves the pin and refreshes the network files, then rebuild the images. `bash scripts/check-packaging.sh` runs the checks that need no Nix build; `nix flake check` on the host runs the same lint (without kubeconform and the txflow pin checks) and builds everything, txgen's tests included.
 
 ## Inputs
 

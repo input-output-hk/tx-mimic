@@ -10,7 +10,10 @@
 # - nix/txflow/Cargo.lock is txflow's Cargo.lock after our patches;
 # - nix/musashi/ matches its SOURCES checksums;
 # - the Nix files pass statix, deadnix and nixfmt;
-# - the shell scripts pass shellcheck, and the kube file yamllint and kubeconform.
+# - the shell scripts pass shellcheck, the Python scripts parse, and the kube
+#   file passes yamllint and kubeconform.
+# `nix flake check` on the host runs the same lint (nix/checks.nix) except
+# kubeconform and the txflow checks, plus the builds.
 #
 # No shebang: this container has no /usr/bin/env; invoke with `bash`.
 
@@ -39,5 +42,7 @@ check "nixfmt (fix: nixfmt flake.nix nix/*.nix)" nixfmt --check "${nix_files[@]}
 check "shellcheck scripts/ deploy/" shellcheck scripts/*.sh deploy/*.sh
 check "yamllint deploy/" yamllint -d '{extends: default, rules: {line-length: disable, document-start: disable, comments: {min-spaces-from-content: 1}}}' deploy/*.yaml
 check "kubeconform deploy/" kubeconform -strict deploy/*.yaml
+# shellcheck disable=SC2016  # expanded by the inner bash
+check "scripts/*.py parse" bash -c 'for f in scripts/*.py; do python3 -c "import ast, sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])" "$f" || exit 1; done'
 
 exit "$fail"

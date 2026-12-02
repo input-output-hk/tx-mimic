@@ -4,6 +4,32 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ---
 
+## 2026-12-02
+
+### D26 — Runs gate on a quiet network and report from their own logs; db-sync is optional
+
+**Decision (Brian, 2026-12-02: "proceed with item 1 and the rest of the packaging. Organize the workflow so that it does not depend upon dbsync"; 🤖 design).** Status: implemented; the gate and the report are tested offline, the census and the gate's mempool sample need a live node.
+
+**Why.** The 25× run of 2026-12-02 (`x25-pod`) overlapped John's load: the node's mempool filled from 16:02Z, 37% of workload sends went out more than 10 s late, and inclusion took a median 132 s after the first send instead of 46 s. The run summary's p50 lag (1 ms) and p99 hid that. Musashi's db-sync, which the on-chain comparisons used, is down until after the respin, and may not come back for every network the pod targets.
+
+**What changed.**
+- **Quiet-network gate** (`scripts/run-batch.sh` step 0, before anything is planned, so a refusal costs nothing):
+  - `QUIET_WINDOWS`: known other load as repeating UTC cycles, `PERIOD@START-END` for the quiet part ([scripts/quiet_window.py](scripts/quiet_window.py)). The whole run must fit in one window: start delay + `DURATION` + `LAG` + `QUIET_MARGIN` (10 min). The pod sets John's cycle, `4h@02:05-04:00`; the script's default is empty (no check).
+  - `MEMPOOL_MAX_PCT` (25): one `txflow mempool` sample. Before `x25-pod` the mempool never passed 14%; John's load filled it. 100 turns the check off.
+  - Refuses by default, naming the next start that fits; `WAIT_FOR_QUIET=1` sleeps and rechecks instead (D25's "later, optional" `WAIT_FOR_QUIET`). A dry run only reports what the gate would do.
+- **Census during the replay** (`CENSUS=1`, every `CENSUS_EVERY` = 30 s): `txflow mempool --manifest` counts our transactions, a size class (`CENSUS_SIZES`; the pod sets 1300, John's) and others, into `log/mempool.tsv`. It takes one node connection, so with it `REPLAY_CONNECTIONS` may be at most 7 (8 in all, the AGENTS.md limit). It answers the question `x25-pod` left open: whose transactions fill the mempool.
+- **Run report without db-sync** ([scripts/run_report.py](scripts/run_report.py), at the end of every run and as `run-report RUN_DIR`): send lag and the late share (`LATE_MS`, 10 s), inclusion latency from the on-chain slots txflow's replay logs (slot time = Shelley `systemStart` + slot, 1-s slots on Musashi, packaged with the scripts), and the mempool's fill and census, overall and by 5-minute window. Three of its lines go into `summary.txt`.
+  - Checked against db-sync on `x25-1h` (2026-11-24): inclusion after first send p50 45.6 s and p99 126.5 s from slots, against 45.5 s and 125.9 s from db-sync block times.
+- **db-sync becomes optional:** `onchain-timing` and `onchain-shape` stay (scripts and image commands) for what only block data shows: block sizes and gaps, and ranking block against endorser-block certificate. Nothing in `run-batch` used db-sync before either; the change is that the report now covers timing without it.
+- **Packaging:** `nix flake check` (lint as a derivation, [nix/checks.nix](nix/checks.nix), plus txgen with its tests, txflow, the scripts package and both images); the scripts package carries Musashi's Shelley genesis and a `run-report` command; the Haskell entries left `.gitignore`.
+
+**Alternatives considered.**
+- **Gate on the mempool alone:** it sees load already present, not load about to start; `x25-pod` started in an empty mempool 38 minutes before John's load.
+- **Hard-code John's cycle:** it is someone else's schedule and may change with the respin, so it is a setting the pod fills in.
+- **Throttle or pause the replay when the mempool fills:** changes the workload's timing, which is what the run measures; better to not start.
+- **Inclusion from `check-inclusion.sh`:** it knows whether, not when; txflow's logged slots give when.
+- **Block data over chain-sync (no db-sync):** would recover block sizes and the endorser-block split, but means new txflow code; not needed yet.
+
 ## 2026-11-24
 
 ### D25 — Packaging: two Nix-built images in one Podman pod; the node tracks the latest Musashi release; node state in an external volume

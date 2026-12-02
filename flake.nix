@@ -21,7 +21,9 @@
   # Outputs: packages txgen, txflow, cardano-cli, cardano-node-leios,
   # leios-txgen-scripts and the two images (image-leios-txgen,
   # image-musashi-node; streamed, so load with
-  # `$(nix build --print-out-paths .#image-leios-txgen) | podman load`).
+  # `$(nix build --print-out-paths .#image-leios-txgen) | podman load`);
+  # checks (`nix flake check`: lint, the Rust builds with txgen's tests, the
+  # scripts package and the images).
   # Building happens on the host; the agent container cannot build.
 
   outputs =
@@ -145,6 +147,19 @@
         // lib.optionalAttrs nodeAvailable {
           inherit cardano-node-leios cardano-cli leios-txgen-scripts;
         }
+        // lib.optionalAttrs (nodeAvailable && pkgs.stdenv.isLinux) {
+          image-leios-txgen = images.leios-txgen;
+          image-musashi-node = images.musashi-node;
+        };
+
+        # `nix flake check`: the lint (nix/checks.nix), txgen with its tests
+        # (its build runs `cargo test`), txflow with our patches, and, where
+        # they build, the scripts package and both images.
+        checks = {
+          inherit (pkgs.callPackage ./nix/checks.nix { }) lint;
+          inherit txgen txflow;
+        }
+        // lib.optionalAttrs nodeAvailable { inherit leios-txgen-scripts; }
         // lib.optionalAttrs (nodeAvailable && pkgs.stdenv.isLinux) {
           image-leios-txgen = images.leios-txgen;
           image-musashi-node = images.musashi-node;

@@ -73,6 +73,16 @@ spec:
           value: 300s
         - name: MAX_FEES_TADA
           value: "9000"
+        # Quiet-network gate and census (D26). John's 1,300-byte load on Musashi
+        # runs 2 h from every UTC hour divisible by 4 (as of 2026-12); clear
+        # QUIET_WINDOWS if that changes, e.g. after a respin. WAIT_FOR_QUIET=1
+        # waits for the next window instead of refusing.
+        - name: QUIET_WINDOWS
+          value: 4h@02:05-04:00
+        - name: MEMPOOL_MAX_PCT
+          value: "25"
+        - name: CENSUS_SIZES
+          value: "1300"
       volumeMounts:
         - name: work
           mountPath: /work

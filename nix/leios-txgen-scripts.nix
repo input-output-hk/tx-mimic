@@ -1,9 +1,11 @@
 # The batch workflow as installed commands (design-history.md D25):
 # share/leios-txgen holds scripts/, sql/, the two on-chain comparisons from
-# analysis/ and data/ (the proof-of-concept inputs and Musashi's protocol
-# parameters), laid out as in the repository, so the scripts find them
-# relative to themselves. bin/ holds wrappers (run-batch, sweep-run,
-# check-inclusion, onchain-timing, onchain-shape) that pin every tool the
+# analysis/, data/ (the proof-of-concept inputs and Musashi's protocol
+# parameters) and Musashi's Shelley genesis (its systemStart, for slot times in
+# the run report; D26), laid out as in the repository, so the scripts find them
+# relative to themselves. bin/ holds wrappers (run-batch, run-report,
+# sweep-run, check-inclusion, and the optional db-sync comparisons
+# onchain-timing and onchain-shape) that pin every tool the
 # scripts call on PATH and set the packaged txgen and txflow. The working
 # directory (runs/, keys/) is LEIOS_TXGEN_WORK, by default the current
 # directory.
@@ -28,11 +30,12 @@
 let
   share = runCommand "leios-txgen-share" { } ''
     d=$out/share/leios-txgen
-    mkdir -p $d/data $d/analysis
+    mkdir -p $d/data $d/analysis $d/nix/musashi
     cp -r ${../scripts} $d/scripts
     cp -r ${../sql} $d/sql
     cp -r ${../data/poc} $d/data/poc
     cp ${../data/musashi-pparams.json} $d/data/musashi-pparams.json
+    cp ${../nix/musashi/shelley-genesis.json} $d/nix/musashi/shelley-genesis.json
     cp ${../analysis/compare_onchain_timing.py} ${../analysis/compare_onchain_shape.py} $d/analysis/
   '';
 
@@ -48,7 +51,7 @@ let
       ps.numpy # analysis/compare_onchain_*.py
       ps.pandas
     ]))
-    postgresql # psql, for onchain-timing and onchain-shape against db-sync
+    postgresql # psql, for the optional onchain-timing and onchain-shape against db-sync
     cardano-cli
     txgen
     txflow
@@ -73,6 +76,7 @@ symlinkJoin {
   ]
   ++ map wrap [
     "run-batch"
+    "run-report"
     "sweep-run"
     "check-inclusion"
     "onchain-timing"
