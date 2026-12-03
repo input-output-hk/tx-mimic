@@ -1,0 +1,92 @@
+# Quick start
+
+Build leios-txgen and run its default workload on the Musashi Leios testnet: 10,000 mainnet-shaped transactions over one hour, sampled from the proof-of-concept tables in [data/poc/](data/poc/README.md). One command, `run-batch`, plans the batch, funds it, submits it on schedule, checks inclusion, sweeps the leftover tADA back to the wallet, and writes a report. Choose the section that matches how you work. The [README](README.md) covers the settings and the design behind them.
+
+All three ways need:
+- **A funded Musashi wallet** in a directory `keys/`, holding `musashi-payment.skey` and `musashi-payment.address`. To make one with `cardano-cli`, then fund the address with tADA:
+  ```bash
+  mkdir -p keys
+  cardano-cli address key-gen --verification-key-file keys/musashi-payment.vkey --signing-key-file keys/musashi-payment.skey
+  cardano-cli address build --payment-verification-key-file keys/musashi-payment.vkey --testnet-magic 164 --out-file keys/musashi-payment.address
+  ```
+  Keep the `.skey` private.
+- **A Musashi node synced to the tip**, with its socket reachable (the container setup runs its own).
+- **A dry run first.** `DRY_RUN=1` plans and checks the batch without submitting anything, and prints how much tADA the wallet needs (`funding wallet needs at most …`) and what the fees will be. The run stops itself if the fees reach `MAX_FEES_TADA` (default 9,000).
+
+Every run writes to `runs/YYYY-MM-DD-NAME/`; `summary.txt` and `report.txt` there are the results.
+
+## Non-Nix users
+
+Linux only. You need `git`, `bash`, `gawk`, `jq`, `python3` (standard library only), `curl`, and a stable Rust toolchain (`cargo`, for example from [rustup](https://rustup.rs)).
+
+1. Clone with the txflow submodule:
+   ```bash
+   git clone --recurse-submodules <this repository> leios-txgen
+   cd leios-txgen
+   ```
+2. Get the Leios-prototype `cardano-node` and `cardano-cli` at the release this repository pins (the `version` in [nix/cardano-node-leios.nix](nix/cardano-node-leios.nix), `rc-2026w47` at the time of writing), and put them on `PATH`:
+   ```bash
+   REL=rc-2026w47
+   mkdir -p node && curl -fsSL "https://github.com/input-output-hk/ouroboros-leios/releases/download/$REL/cardano-node-leios-x86_64-linux.tar.gz" | tar -xz -C node
+   export PATH="$PWD/node/bin:$PATH"
+   cardano-cli --version
+   ```
+3. Start the node with Musashi's network files from [nix/musashi/](nix/musashi/), in a second terminal (from the repository root, with the same `PATH`), and wait until `cardano-cli dijkstra query tip --testnet-magic 164` shows `"syncProgress": "100.00"` (the first sync takes a while). It runs from inside `nix/musashi/`, as in the node image, so that file names in the configuration resolve:
+   ```bash
+   (cd nix/musashi && cardano-node run --config config.json --topology topology.json \
+     --database-path ../../node/db --socket-path ../../musashi.socket --port 3001)
+   ```
+4. Create and fund `keys/` (above), then run. The first run builds `txgen` and the patched txflow with `cargo`:
+   ```bash
+   DRY_RUN=1 bash scripts/run-batch.sh first-dryrun
+   bash scripts/run-batch.sh first
+   ```
+
+## Nix users
+
+With a flakes-enabled Nix on Linux, the flake pins every tool, including `cardano-node` and `cardano-cli`.
+
+1. Clone with the txflow submodule and enter the development shell:
+   ```bash
+   git clone --recurse-submodules <this repository> leios-txgen
+   cd leios-txgen
+   nix develop
+   ```
+2. Start the node (in a second `nix develop` shell) and wait for it to sync, as in step 3 above:
+   ```bash
+   (cd nix/musashi && cardano-node run --config config.json --topology topology.json \
+     --database-path ../../node/db --socket-path ../../musashi.socket --port 3001)
+   ```
+3. Create and fund `keys/` (above), then run:
+   ```bash
+   DRY_RUN=1 bash scripts/run-batch.sh first-dryrun
+   bash scripts/run-batch.sh first
+   ```
+
+The packaged commands do the same from any directory, which then holds `keys/`, `musashi.socket` and `runs/`: `nix shell .#leios-txgen-scripts`, then `run-batch first`.
+
+## Container users
+
+Two images run together in one Podman pod: the Musashi node, with its chain database in a named volume, and a toolbox holding `run-batch` and everything it needs. You need Podman, and the two images. The images are built with Nix; if you have no Nix, ask someone who has to build them and give you the archives (`podman save -o leios-txgen.tar localhost/leios-txgen:latest`, likewise `musashi-node`), and load them with `podman load -i FILE.tar` instead of step 1.
+
+1. Build and load the images (in a clone, with Nix):
+   ```bash
+   $(nix build --print-out-paths .#image-musashi-node) | podman load
+   $(nix build --print-out-paths .#image-leios-txgen) | podman load
+   ```
+2. Store the wallet as a Podman secret, and start the pod with a work directory for the runs:
+   ```bash
+   bash deploy/create-secret.sh keys
+   bash deploy/play.sh ~/leios-txgen-work
+   ```
+3. Wait for the node to sync:
+   ```bash
+   podman logs -f leios-txgen-node        # Ctrl-C to stop following
+   podman exec leios-txgen-txgen cardano-cli dijkstra query tip --testnet-magic 164
+   ```
+4. Run. The pod knows the schedule of other regular load on Musashi and refuses to start a run that would overlap it; `WAIT_FOR_QUIET=1` makes it wait for the next quiet window instead:
+   ```bash
+   podman exec -it -e DRY_RUN=1 leios-txgen-txgen run-batch first-dryrun
+   podman exec -it -e WAIT_FOR_QUIET=1 leios-txgen-txgen run-batch first
+   ```
+   The results are in `~/leios-txgen-work/runs/`. Stop the pod with `podman kube down deploy/leios-txgen.yaml`; the node's database survives for the next start.

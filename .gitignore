@@ -31,6 +31,8 @@ analysis/data/
 # Musashi access (never commit): the forwarded node socket and the run's payment
 # key, verification key and address, kept in keys/.
 musashi.socket
+# A local node's binaries and chain database (QUICKSTART.md).
+/node/
 /keys/
 *.address
 

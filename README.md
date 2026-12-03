@@ -4,6 +4,8 @@ Plans Cardano transaction workloads that mimic mainnet, for load testing Leios t
 
 Status: **phase 3** (D22): ADA, native assets (D20), Plutus execution through txflow's burner, reference scripts and datum-only reference inputs. Not yet realized: script-address outputs, more than one script input per transaction, datums, and witness-script bytes beyond the burner's (txflow does not build them yet). Decisions and their rationale are in [design-history.md](design-history.md); agent and contributor instructions are in [AGENTS.md](AGENTS.md).
 
+To build it and run the default workload on Musashi, without Nix, with Nix, or in containers, see [QUICKSTART.md](QUICKSTART.md).
+
 ## Usage
 
 `txgen` is Rust, in [crates/txgen](crates/txgen) (D24). Build and test it inside the Nix dev shell ([flake.nix](flake.nix)):
