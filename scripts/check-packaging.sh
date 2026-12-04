@@ -6,14 +6,14 @@
 #   bash scripts/check-packaging.sh
 #
 # Checks that:
-# - flake.nix's txflowRev is the vendor/txflow submodule's commit;
-# - nix/txflow/Cargo.lock is txflow's Cargo.lock after our patches;
+# - nix/txflow.json's rev is the commit of txflow's release tag v<version>
+#   (asks GitHub: git ls-remote);
 # - nix/musashi/ matches its SOURCES checksums;
 # - the Nix files pass statix, deadnix and nixfmt;
 # - the shell scripts pass shellcheck, the Python scripts parse, and the kube
 #   file passes yamllint and kubeconform.
 # `nix flake check` on the host runs the same lint (nix/checks.nix) except
-# kubeconform and the txflow checks, plus the builds.
+# kubeconform and the txflow tag check, plus the builds.
 #
 # No shebang: this container has no /usr/bin/env; invoke with `bash`.
 
@@ -28,11 +28,10 @@ check() {
   if "$@" > /dev/null 2>&1; then echo "ok    $what"; else echo "FAIL  $what"; fail=1; fi
 }
 
-sub="$(git rev-parse HEAD:vendor/txflow)"
-pinned="$(grep -oE 'txflowRev = "[0-9a-f]{40}"' flake.nix | grep -oE '[0-9a-f]{40}')"
-check "flake.nix txflowRev ($pinned) is the submodule's commit ($sub)" test "$sub" == "$pinned"
-check "patches/txflow apply to vendor/txflow" bash scripts/apply-txflow-patches.sh
-check "nix/txflow/Cargo.lock is txflow's Cargo.lock after the patches" cmp -s nix/txflow/Cargo.lock vendor/txflow/Cargo.lock
+tf_version="$(jq -r .version nix/txflow.json)"
+tf_rev="$(jq -r .rev nix/txflow.json)"
+tf_tag="$(git ls-remote --tags https://github.com/input-output-hk/txflow.git "refs/tags/v$tf_version^{}" | cut -f1)"
+check "nix/txflow.json rev (${tf_rev:0:12}) is txflow's tag v$tf_version (${tf_tag:0:12})" test -n "$tf_tag" -a "$tf_tag" == "$tf_rev"
 check "nix/musashi matches its SOURCES checksums" bash -c 'cd nix/musashi && grep -v "^#" SOURCES | sha256sum --check --quiet'
 
 nix_files=(flake.nix nix/*.nix)

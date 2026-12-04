@@ -11,7 +11,7 @@
   };
 
   # STRATEGY (2026-11-24, design-history.md D24, D25). Everything we build is
-  # Rust (txgen here, txflow from its repository plus our patches) and is
+  # Rust (txgen here, txflow from its repository at a pinned release) and is
   # built with nixpkgs' rustPlatform from the Cargo.lock files; Cardano node
   # binaries are upstream's prebuilt static releases. There is no Haskell
   # toolchain, haskell.nix or CHaP any more: the Haskell txgen was retired
@@ -118,10 +118,8 @@
               cp ${cardano-node-leios}/bin/cardano-cli $out/bin/
             '';
 
-        # txflow at the vendor/txflow submodule's commit; keep in step with
-        # `git submodule status vendor/txflow` (scripts/check-packaging.sh).
-        txflowRev = "5c0b0c2632ee98afe50ad79dc130b5ff3727e273";
-        txflow = pkgs.callPackage ./nix/txflow.nix { rev = txflowRev; };
+        # txflow at the release pinned in nix/txflow.json (D27).
+        txflow = pkgs.callPackage ./nix/txflow.nix { };
         txgen = pkgs.callPackage ./nix/txgen.nix { };
         leios-txgen-scripts = pkgs.callPackage ./nix/leios-txgen-scripts.nix {
           inherit cardano-cli txgen txflow;
@@ -153,7 +151,7 @@
         };
 
         # `nix flake check`: the lint (nix/checks.nix), txgen with its tests
-        # (its build runs `cargo test`), txflow with our patches, and, where
+        # (its build runs `cargo test`), txflow at its pinned release, and, where
         # they build, the scripts package and both images.
         checks = {
           inherit (pkgs.callPackage ./nix/checks.nix { }) lint;
@@ -194,7 +192,7 @@
               pkgs.yamllint # lints deploy/ kube YAML
               pkgs.kubeconform # schema-checks kube YAML before `podman kube play`
 
-              # --- Rust: txgen (crates/txgen; D24) and txflow (vendor/txflow submodule; D15) ---
+              # --- Rust: txgen (crates/txgen; D24) and txflow (built by scripts/txflow.sh; D27) ---
               # Toolchain from nixpkgs, not rustup/fenix: txflow pins no
               # rust-toolchain file and its CI uses plain `stable`, so one
               # nixpkgs-pinned stable toolchain is enough. Bump with nixpkgs.

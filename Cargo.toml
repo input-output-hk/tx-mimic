@@ -1,6 +1,5 @@
-# leios-txgen's own Rust code (design-history.md D24). txflow (vendor/txflow)
-# is a separate workspace, built with its own manifest.
+# leios-txgen's own Rust code (design-history.md D24). txflow is built
+# separately, at the release pinned in nix/txflow.json (scripts/txflow.sh; D27).
 [workspace]
 resolver = "2"
 members = ["crates/txgen"]
-exclude = ["vendor/txflow"]

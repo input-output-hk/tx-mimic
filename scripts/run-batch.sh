@@ -24,15 +24,15 @@
 #   MAX_FEES_TADA [9000]  abort before submitting if the manifest's fees reach this
 #                  (AGENTS.md: runs under 10,000 tADA unrecovered need no extra approval)
 #   SHAPE [data/poc/tx_shape.tsv.gz]  TIMING [data/poc/timing.yaml]  (in the install root)
-#   TXFLOW [vendor/txflow/target/release/txflow]  in a checkout, built with cargo if
-#                  it does not run; the package sets it
+#   TXFLOW [built by scripts/txflow.sh]  in a checkout, txflow at the release
+#                  pinned in nix/txflow.json (D27); the package sets it
 #   TXGEN [$CARGO_TARGET_DIR or target, /release/txgen]  txgen (Rust; D24); in a
 #                  checkout, built with cargo before every run (a no-op when it is up
 #                  to date); the package sets it
 #   KEYS_DIR [WORK/keys]  musashi-payment.skey and musashi-payment.address
 #   CARDANO_NODE_SOCKET_PATH [WORK/musashi.socket]
 #   SUBMITTER [txflow]  `txflow`: `txflow fund` and `txflow replay` over N2C (D23),
-#                  which needs a txflow built with patches/txflow/0002; the plan's
+#                  (txflow 0.4.0 or later); the plan's
 #                  releases are then `via: n2c`. `cli`: scripts/submit-manifest.sh
 #                  (cardano-cli per transaction), the earlier default. Either way at
 #                  most 8 connections to the node.
@@ -109,7 +109,7 @@ MAX_FEES_TADA="${MAX_FEES_TADA:-9000}"
 SHAPE="${SHAPE:-$(installed data/poc/tx_shape.tsv.gz)}"
 TIMING="${TIMING:-$(installed data/poc/timing.yaml)}"
 export KEYS_DIR="${KEYS_DIR:-$WORK/keys}"
-TXFLOW="${TXFLOW:-$REPO_ROOT/vendor/txflow/target/release/txflow}"
+TXFLOW="${TXFLOW:-}"
 SETTLE_TRIES="${SETTLE_TRIES:-6}"
 SUBMITTER="${SUBMITTER:-txflow}"
 REPLAY_CONNECTIONS="${REPLAY_CONNECTIONS:-4}"
@@ -247,16 +247,13 @@ if [[ -z "${TXGEN:-}" ]]; then
   cargo build --release --quiet -p txgen || { echo "txgen did not build" >&2; exit 1; }
   TXGEN="${CARGO_TARGET_DIR:-$REPO_ROOT/target}/release/txgen"
 fi
-if ! "$TXFLOW" --help > /dev/null 2>&1; then
-  (( CHECKOUT )) || { echo "$TXFLOW does not run" >&2; exit 1; }
-  say "building txflow"
-  bash "$REPO_ROOT/scripts/apply-txflow-patches.sh"
-  cargo build --release --quiet --manifest-path "$REPO_ROOT/vendor/txflow/Cargo.toml"
-  TXFLOW="$REPO_ROOT/vendor/txflow/target/release/txflow"
+if [[ -z "$TXFLOW" ]]; then
+  (( CHECKOUT )) || { echo "TXFLOW is not set and this is not a checkout to build it in" >&2; exit 1; }
+  TXFLOW="$(bash "$REPO_ROOT/scripts/txflow.sh")" || { echo "txflow did not build (scripts/txflow.sh)" >&2; exit 1; }
 fi
+"$TXFLOW" --help > /dev/null 2>&1 || { echo "$TXFLOW does not run" >&2; exit 1; }
 if [[ "$SUBMITTER" == txflow ]] && ! "$TXFLOW" replay --help > /dev/null 2>&1; then
-  echo "$TXFLOW has no replay: run bash scripts/apply-txflow-patches.sh, then" >&2
-  echo "cargo build --release --manifest-path vendor/txflow/Cargo.toml" >&2
+  echo "$TXFLOW has no replay command: it needs txflow 0.4.0 or later (nix/txflow.json)" >&2
   exit 1
 fi
 quiet_gate

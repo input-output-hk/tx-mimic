@@ -230,7 +230,7 @@ impl Default for PlanConfig {
     }
 }
 
-/// The affine cost of txflow's burner script (vendor/txflow
+/// The affine cost of txflow's burner script (txflow
 /// `crates/txflow/src/burner.rs`): a run with `h` hashes of `w` 8-byte words
 /// and `l` countdown loops uses `base + h (hash + (w − 1) hash_word) + l count`
 /// CPU steps and `base + h hash + l count` memory units, with `1 ≤ w ≤ 8192`.
@@ -549,7 +549,7 @@ fn distinct_policies(n_policies: usize, hs: &[Holding]) -> i64 {
 /// as planned).
 ///
 /// Calibrated 2026-11-23 against transactions that txflow `materialise` built
-/// unpadded (vendor/txflow at 5c0b0c2; journal/2026-11.md). ADA-only terms
+/// unpadded (txflow at 5c0b0c2; journal/2026-11.md). ADA-only terms
 /// (106 transactions): `227.1 + 36.1 in + 39.0 out + 6.2 validity + 1.011 md +
 /// 5.9 [md > 0]`, every residual within 2.6 bytes. Asset terms (3,000
 /// transactions, 1,726 with assets): per output 14.2 bytes per entry and 30.6

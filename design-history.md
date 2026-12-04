@@ -4,6 +4,26 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ---
 
+## 2026-12-04
+
+### D27 — txflow from its upstream release; the submodule and patches retired
+
+**Decision (Brian, 2026-12-04: "Will merged the PRs, so please switch to using those. I presume that we can eliminate that submodule.").** Status: implemented; the Nix build of the new pin runs on the host.
+
+**What happened upstream.** Our three patches went up as stacked pull requests on 2026-12-03 (journal). Will Wolff merged #21 (offset cap) as is. He landed #22 and #23 together as #25: our two commits rebased, plus his fixes for his review (a duplicate send's rejection no longer overwrites an earlier acceptance; a `--give-up-after` limit, default 10 min, when the node cannot be reached; a cap on the census's set of distinct ids), and released them as **txflow v0.4.0** (`fe81123`, 2026-12-04). Between our old base `5c0b0c2` and v0.4.0, `txflow-core`, `materialise.rs` and the burner changed only by our own patches, so plans, manifests and the size calibration (journal 2026-11-23) are unaffected; the command-line flags we use are unchanged.
+
+**What changed here.**
+- The pin is [nix/txflow.json](nix/txflow.json) (`version`, `rev`), read by Nix and by the scripts.
+- Nix ([nix/txflow.nix](nix/txflow.nix)) fetches that commit and builds it with txflow's own `Cargo.lock`, with no patches.
+- In a checkout, [scripts/txflow.sh](scripts/txflow.sh) fetches the commit into `target/txflow/REV` (git-ignored) and builds it with `cargo build --locked`; `run-batch.sh`, `sweep-run.sh` and `txflow-offline-check.sh` use it. The packaged commands still get the Nix-built txflow through `TXFLOW`.
+- Removed: the `vendor/txflow` submodule and `.gitmodules`, `patches/txflow/`, `scripts/apply-txflow-patches.sh`, and the patched lock-file copy `nix/txflow/Cargo.lock`. `scripts/check-packaging.sh` now checks that the pinned rev is the commit of the tag `v<version>`.
+- Future txflow changes go upstream as pull requests (AGENTS.md).
+
+**Alternatives considered.**
+- **Keep the submodule at v0.4.0, without patches:** keeps txflow's sources in the tree, but every clone then needs `--recurse-submodules`, and a flake still cannot see submodule contents, so Nix would keep its own pin anyway. `scripts/txflow.sh --src` gives the sources when needed (the offline check uses its examples).
+- **`cargo install --git … --rev`:** simpler, but the source lands in cargo's cache under a path that is not stable, and the offline check needs `examples/`.
+- **txflow's release binaries (v0.4.0 ships `x86_64-unknown-linux-gnu` and `aarch64-apple-darwin` tarballs):** no Rust build at all, but built for the `-linux-gnu` target (glibc), which on Nix means patching the binary, and there is none for aarch64 Linux; building from the pinned source works everywhere cargo does.
+
 ## 2026-12-02
 
 ### D26 — Runs gate on a quiet network and report from their own logs; db-sync is optional
@@ -393,6 +413,9 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 **Rejected alternative for (2) and (4).** Patching txflow for every limit. The metadata cap has a lossless planner-side workaround, so a patch would add upstream surface for no fidelity gain. The schedule cap has no planner-side workaround short of splitting runs into one-hour specs.
 
 ### D15 — txflow as a git submodule; changes as idempotent patches; Rust from nixpkgs
+
+> [!TIP]
+> Superseded on 2026-12-04 by D27: the patches were merged upstream (txflow v0.4.0), and the submodule and `patches/txflow/` were removed. The Rust toolchain choice stands.
 
 **Decision (Brian).**
 - **Submodule.** txflow is vendored as a git submodule at `vendor/txflow` (<https://github.com/input-output-hk/txflow>), first pinned at `5c0b0c2632ee98afe50ad79dc130b5ff3727e273` (2026-11-05, "Spec: reference scripts on outputs"). Moving the pin is its own commit, with the reason.

@@ -30,7 +30,7 @@
 # Environment:
 #   DRY_RUN=1  build and sign, but do not submit
 #   REUSE_UTXOS=1  use RUN_DIR/sweep/utxos.json from an earlier (dry) run instead of re-querying
-#   TXFLOW     txflow binary (default vendor/txflow/target/release/txflow)
+#   TXFLOW     txflow binary (default: built by scripts/txflow.sh)
 #
 # No shebang: this container has no /usr/bin/env; invoke with `bash`.
 
@@ -43,7 +43,7 @@ fi
 RUN_DIR="${1%/}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MAGIC=164
-TXFLOW="${TXFLOW:-$REPO_ROOT/vendor/txflow/target/release/txflow}"
+TXFLOW="${TXFLOW:-$(bash "$REPO_ROOT/scripts/txflow.sh")}"
 DRY_RUN="${DRY_RUN:-0}"
 # Per-transaction budgets, well inside maxTxSize (16,384) and the 200 KiB reference-script cap.
 MAX_BYTES=12000

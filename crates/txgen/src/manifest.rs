@@ -1,4 +1,4 @@
-//! Reading a txflow manifest (vendor/txflow specs/data-model.md § Manifest):
+//! Reading a txflow manifest (txflow's specs/data-model.md § Manifest):
 //! built sizes of the workload transactions and, from their CBOR, the bytes
 //! that txflow's mandatory attribution adds (design-history.md D18).
 //!

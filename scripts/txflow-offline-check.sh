@@ -11,7 +11,7 @@
 #
 # Writes OUT_DIR/<plan>.offline-context.yaml and OUT_DIR/<plan>.manifest.json
 # (OUT_DIR defaults to the plan's directory) and prints a size summary. Builds
-# txflow (vendor/txflow, D15) first if its release binary is missing.
+# txflow (scripts/txflow.sh, D27) first if it is missing.
 #
 # No shebang: this container has no /usr/bin/env; invoke with `bash`.
 
@@ -25,17 +25,12 @@ fi
 PLAN="$1"
 OUT_DIR="${2:-$(dirname "$PLAN")}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TXFLOW_DIR="$REPO_ROOT/vendor/txflow"
-TXFLOW="$TXFLOW_DIR/target/release/txflow"
+TXFLOW_DIR="$(bash "$REPO_ROOT/scripts/txflow.sh" --src)"
+TXFLOW="${TXFLOW:-$(bash "$REPO_ROOT/scripts/txflow.sh")}"
 BASE="$(basename "${PLAN%.yaml}")"
 CTX="$OUT_DIR/$BASE.offline-context.yaml"
 MANIFEST="$OUT_DIR/$BASE.manifest.json"
 
-[[ -e "$TXFLOW_DIR/Cargo.toml" ]] || { echo "vendor/txflow is not checked out: git submodule update --init vendor/txflow" >&2; exit 1; }
-if [[ ! -x "$TXFLOW" ]]; then
-  echo "building txflow ..." >&2
-  cargo build --release -p txflow --manifest-path "$TXFLOW_DIR/Cargo.toml" >&2
-fi
 mkdir -p "$OUT_DIR"
 
 # The demo context with one fake UTxO of 10^9 ADA, enough for any plan's

@@ -43,10 +43,10 @@ Durations are written like `3600`, `90m`, `1h` or `500ms`.
 Validate a plan against txflow offline (`txflow check`, then `materialise` against txflow's public dummy context with Musashi's protocol parameters from [data/musashi-pparams.json](data/musashi-pparams.json), a 2026-11-23 snapshot, or `PPARAMS=FILE`; nothing is submitted):
 
 ```bash
-git submodule update --init vendor/txflow
-bash scripts/apply-txflow-patches.sh       # our txflow patches (D15, D16)
-bash scripts/txflow-offline-check.sh run.yaml
+bash scripts/txflow-offline-check.sh run.yaml   # builds txflow first if needed (scripts/txflow.sh)
 ```
+
+txflow is built at the release pinned in [nix/txflow.json](nix/txflow.json) (v0.4.0, which includes the N2C `fund`, `replay` and `mempool` commands we contributed; D27): by Nix for the packages and images, and by `bash scripts/txflow.sh` in a checkout, which fetches that commit into `target/txflow/` and builds it with cargo once.
 
 The same seed and inputs give a byte-identical plan.
 
@@ -82,7 +82,7 @@ COUNT=300 DURATION=10m ALLOW_FIDELITY_FAIL=1 bash scripts/run-batch.sh smoke
 
 It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cli`, `jq` and `cargo`: it builds `txgen` with cargo before each run, and the txflow binary if it is missing. The script header documents its settings: `COUNT` (10000), `DURATION` (1h), `LAG` (300s), `SEED`, `MAX_FEES_TADA` (9000), `DRY_RUN=1` (stop before submitting), `SKIP_SWEEP=1` and `TXGEN`. The steps are also separate scripts: [scripts/musashi-context.sh](scripts/musashi-context.sh), [scripts/submit-manifest.sh](scripts/submit-manifest.sh), [scripts/check-inclusion.sh](scripts/check-inclusion.sh) and [scripts/sweep-run.sh](scripts/sweep-run.sh).
 
-**Submitter.** By default (`SUBMITTER=txflow`, since 2026-11-24) txflow's own `fund` and `replay` submit over N2C ([design-history.md](design-history.md) D23; [patches/txflow/0002](patches/txflow/0002-Add-fund-and-replay-over-N2C-LocalTxSubmission.patch), applied by `bash scripts/apply-txflow-patches.sh`). `SUBMITTER=cli` sends each transaction through `cardano-cli` instead ([scripts/submit-manifest.sh](scripts/submit-manifest.sh), at most 8 calls at once: `NODE_SLOTS`). The txflow submitter keeps 4 long-lived connections plus one observer (`REPLAY_CONNECTIONS`), refuses to start while the node's mempool is over 90% full, and writes `log/events.jsonl` and `log/results.json`, plus `log/submissions.tsv` in the same format as the `cardano-cli` path. `txflow mempool` (patch 0003) logs the node's mempool size, and optionally a census of whose transactions are in it, over one connection: for example `vendor/txflow/target/release/txflow mempool --socket musashi.socket --magic 164 --size 1300` for one sample before a run.
+**Submitter.** By default (`SUBMITTER=txflow`, since 2026-11-24) txflow's own `fund` and `replay` submit over N2C ([design-history.md](design-history.md) D23; upstream since txflow v0.4.0, D27). `SUBMITTER=cli` sends each transaction through `cardano-cli` instead ([scripts/submit-manifest.sh](scripts/submit-manifest.sh), at most 8 calls at once: `NODE_SLOTS`). The txflow submitter keeps 4 long-lived connections plus one observer (`REPLAY_CONNECTIONS`), refuses to start while the node's mempool is over 90% full, and writes `log/events.jsonl` and `log/results.json`, plus `log/submissions.tsv` in the same format as the `cardano-cli` path. `txflow mempool` logs the node's mempool size, and optionally a census of whose transactions are in it, over one connection: for example `$(bash scripts/txflow.sh) mempool --socket musashi.socket --magic 164 --size 1300` for one sample before a run.
 
 **Quiet windows.** Other load on the network delays a run's sends: on 2026-12-02 a 25× run overlapped John's load, the mempool filled, and 37% of sends went out more than 10 s late ([journal/2026-12.md](journal/2026-12.md)). `QUIET_WINDOWS` describes such load as a repeating cycle in UTC, `PERIOD@START-END` for the quiet part ([scripts/quiet_window.py](scripts/quiet_window.py)); John's on Musashi is `4h@02:05-04:00`, which the pod sets. The run with its start delay, lag and a 10-minute margin (`QUIET_MARGIN`) must fit inside one window. `WAIT_FOR_QUIET=1` sleeps until it does.
 
@@ -97,7 +97,7 @@ Outside the agent container, run it inside `nix develop`. Cargo's build director
 ### Images and the pod (D25)
 
 Two images, built with Nix on the host ([nix/images.nix](nix/images.nix)):
-- `leios-txgen`: `txgen`, txflow with our patches, `cardano-cli`, `run-batch` and its steps, and the proof-of-concept data;
+- `leios-txgen`: `txgen`, txflow, `cardano-cli`, `run-batch` and its steps, and the proof-of-concept data;
 - `musashi-node`: the Leios-prototype `cardano-node` at the pinned weekly release, with Musashi's network files ([nix/musashi/](nix/musashi/)).
 
 [deploy/leios-txgen.yaml](deploy/leios-txgen.yaml) runs both in one pod. They share the node's socket, so no ssh forward is needed. The node's chain database and ledger snapshots live in the named volume `musashi-node-state`, which survives rebuilds and `podman kube down`.

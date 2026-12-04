@@ -1,9 +1,8 @@
 # `nix flake check` (D26): the lint that scripts/check-packaging.sh runs in the
 # agent container, as a derivation, so the host can run it with the builds.
 # kubeconform is left out: it fetches its schemas from the network, which the
-# build sandbox does not have (check-packaging.sh still runs it). The txflow
-# pin and lock-file checks need the submodule's git metadata, so they stay in
-# check-packaging.sh too.
+# build sandbox does not have (check-packaging.sh still runs it), and so is
+# the txflow tag check, which asks GitHub.
 {
   lib,
   runCommand,

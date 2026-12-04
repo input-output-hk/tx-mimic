@@ -19,9 +19,9 @@ Every run writes to `runs/YYYY-MM-DD-NAME/`; `summary.txt` and `report.txt` ther
 
 Linux only. You need `git`, `bash`, `gawk`, `jq`, `python3` (standard library only), `curl`, and a stable Rust toolchain (`cargo`, for example from [rustup](https://rustup.rs)).
 
-1. Clone with the txflow submodule:
+1. Clone:
    ```bash
-   git clone --recurse-submodules <this repository> leios-txgen
+   git clone <this repository> leios-txgen
    cd leios-txgen
    ```
 2. Get the Leios-prototype `cardano-node` and `cardano-cli` at the release this repository pins (the `version` in [nix/cardano-node-leios.nix](nix/cardano-node-leios.nix), `rc-2026w47` at the time of writing), and put them on `PATH`:
@@ -36,7 +36,7 @@ Linux only. You need `git`, `bash`, `gawk`, `jq`, `python3` (standard library on
    (cd nix/musashi && cardano-node run --config config.json --topology topology.json \
      --database-path ../../node/db --socket-path ../../musashi.socket --port 3001)
    ```
-4. Create and fund `keys/` (above), then run. The first run builds `txgen` and the patched txflow with `cargo`:
+4. Create and fund `keys/` (above), then run. The first run builds `txgen`, and txflow at its pinned release, with `cargo`:
    ```bash
    DRY_RUN=1 bash scripts/run-batch.sh first-dryrun
    bash scripts/run-batch.sh first
@@ -46,9 +46,9 @@ Linux only. You need `git`, `bash`, `gawk`, `jq`, `python3` (standard library on
 
 With a flakes-enabled Nix on Linux, the flake pins every tool, including `cardano-node` and `cardano-cli`.
 
-1. Clone with the txflow submodule and enter the development shell:
+1. Clone and enter the development shell:
    ```bash
-   git clone --recurse-submodules <this repository> leios-txgen
+   git clone <this repository> leios-txgen
    cd leios-txgen
    nix develop
    ```

@@ -1,0 +1,5 @@
+{
+  "comment": "txflow (input-output-hk/txflow) as leios-txgen builds it: this release's commit, with no patches. Read by flake.nix (nix/txflow.nix) and scripts/txflow.sh. design-history.md D27.",
+  "version": "0.4.0",
+  "rev": "fe81123e92df4c50d72b39aa339848aa2d043bd1"
+}
