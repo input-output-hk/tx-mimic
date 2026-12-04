@@ -5,7 +5,7 @@
 # Usage (from the repository root, with the forwarded socket in place):
 #   bash scripts/submit-manifest.sh PLAN.yaml MANIFEST.json LOG_DIR
 #
-# 0. Writes every transaction's `Tx DijkstraEra` text envelope to LOG_DIR/tx/
+# 0. Writes every transaction's text envelope (`Tx DijkstraEra` or `Tx ConwayEra`, from the manifest's `tx_format`) to LOG_DIR/tx/
 #    in one pass over the manifest.
 # 1. Submits the funding transactions (manifest kind `funding`) back to back
 #    (each spends the previous one's change, which the mempool already holds),
@@ -13,7 +13,7 @@
 # 2. Waits until the node's tip reaches the manifest's `slots.start` (validity
 #    windows count from it), then takes that moment as time 0.
 # 3. Submits every scheduled transaction at time 0 plus its `at` offset (from the
-#    plan's schedule) via `cardano-cli dijkstra transaction submit`, each in the
+#    plan's schedule) via `cardano-cli ERA transaction submit` (ERA: the manifest's `tx_format`), each in the
 #    background, at most CONCURRENCY (default 128, counting transactions that
 #    are waiting to retry) at once: one call through the
 #    forwarded socket takes about 0.5 s, more than the gap between arrivals in a
@@ -58,6 +58,15 @@ MAGIC=164
 export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.socket}"
 [[ -S "$CARDANO_NODE_SOCKET_PATH" ]] || { echo "no node socket at $CARDANO_NODE_SOCKET_PATH" >&2; exit 1; }
 [[ "$(jq -r .network_magic "$MANIFEST")" == "$MAGIC" ]] || { echo "manifest is not for magic $MAGIC" >&2; exit 1; }
+# The manifest's encoding (txflow: `conway` or `dijkstra`) picks the envelope
+# type and the cardano-cli era; a Conway manifest cannot be submitted after the
+# network has hard-forked to Dijkstra.
+TX_FORMAT="$(jq -r '.tx_format // "dijkstra"' "$MANIFEST")"
+case "$TX_FORMAT" in
+  conway) ENVELOPE="Tx ConwayEra" ;;
+  dijkstra) ENVELOPE="Tx DijkstraEra" ;;
+  *) echo "manifest tx_format $TX_FORMAT is neither conway nor dijkstra" >&2; exit 1 ;;
+esac
 
 CONCURRENCY="${CONCURRENCY:-128}"
 NODE_SLOTS="${NODE_SLOTS:-8}"
@@ -71,7 +80,7 @@ printf 'name\ttx_id\tscheduled_ms\tfirst_ms\tlast_ms\tattempts\tresult\n' > "$LO
 # 0. Envelopes and tx ids, in one pass.
 jq -r '.txs[] | "\(.name)\t\(.tx_id)\t\(.cbor_hex)"' "$MANIFEST" |
   while IFS=$'\t' read -r name txid cbor; do
-    printf '{"type": "Tx DijkstraEra", "description": "%s", "cborHex": "%s"}\n' "$name" "$cbor" > "$LOG_DIR/tx/${name//\//_}.json"
+    printf '{"type": "%s", "description": "%s", "cborHex": "%s"}\n' "$ENVELOPE" "$name" "$cbor" > "$LOG_DIR/tx/${name//\//_}.json"
     printf '%s\t%s\n' "$name" "$txid"
   done > "$LOG_DIR/txids.tsv"
 declare -A TXID
@@ -85,7 +94,7 @@ cli() {
   local i rc
   while :; do
     for ((i = 0; i < NODE_SLOTS; i++)); do
-      if flock -n -E 75 "$LOG_DIR/slots/$i" cardano-cli dijkstra "$@" --testnet-magic "$MAGIC"; then
+      if flock -n -E 75 "$LOG_DIR/slots/$i" cardano-cli "$TX_FORMAT" "$@" --testnet-magic "$MAGIC"; then
         return 0
       else
         rc=$?

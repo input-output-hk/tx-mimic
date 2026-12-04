@@ -57,12 +57,16 @@
 #   SYSTEM_START [systemStart of the packaged Musashi Shelley genesis]  for slot times
 #   The report (report.txt, report-windows.tsv) needs no db-sync; the db-sync
 #   comparisons (scripts/onchain-timing.sh, onchain-shape.sh) are optional extras.
+#   ALLOW_EPOCH_CROSSING=1  in Conway, allow a run that ends after the current
+#                  epoch (see the era guard in step 1; Musashi hard-forks to Dijkstra
+#                  at an epoch boundary after the 2026-12-04 respin)
 #   ALLOW_FIDELITY_FAIL=1  submit even if the fidelity check fails. Its bounds do
 #                  not widen for small samples, so test batches of a few hundred
 #                  transactions usually fail it (300 over 10 min: size KS 0.106 > 0.10).
 #
 # Steps and their scripts:
-#   1. context      scripts/musashi-context.sh (tip, pparams, wallet UTxOs)
+#   1. context      scripts/musashi-context.sh (era, tip, pparams, wallet UTxOs);
+#                   in Conway, refuse a run that would cross the epoch boundary
 #   2. plan         tx-mimic plan, with --start-hour-utc set to the schedule's start
 #   3. materialise  txflow materialise
 #   4. check        tx-mimic check --manifest (exit if fidelity fails), fee guard
@@ -269,6 +273,22 @@ start_slot="$(sed -n 's/^slots: { start: \([0-9]*\),.*/\1/p' "$RUN_DIR/musashi-c
 t_start=$(( $(date -u -d "$SYSTEM_START" +%s) + start_slot ))
 START_HOUR="$(date -u -d "@$t_start" +'%H %M' | awk '{printf "%.4f", $1 + $2 / 60}')"
 (( $(date -u +%s) + 60 < t_start )) || { echo "the wallet query ate the start delay; raise START_DELAY_SLOTS" >&2; exit 1; }
+
+# Era guard. In Conway txflow encodes Conway transactions, which a Dijkstra
+# node rejects, and a hard fork takes effect only at an epoch boundary; so in
+# Conway the whole run (DURATION + LAG + QUIET_MARGIN from the start slot) must
+# end before the current epoch does, unless ALLOW_EPOCH_CROSSING=1 (when no hard
+# fork is due at that boundary).
+ERA="$(sed -n 's/^era: //p' "$RUN_DIR/musashi-context.yaml")"
+epoch_end_slot="$(sed -n 's/^# epoch_end_slot: //p' "$RUN_DIR/musashi-context.yaml")"
+if [[ "$ERA" == conway && "${ALLOW_EPOCH_CROSSING:-0}" != 1 ]]; then
+  run_end_slot=$(( start_slot + $(dur_s "$DURATION") + $(dur_s "$LAG") + $(dur_s "$QUIET_MARGIN") ))
+  if (( run_end_slot > epoch_end_slot )); then
+    msg="the network is in Conway and this run would end $(( (run_end_slot - epoch_end_slot) / 60 )) min after the epoch does ($(date -u -d "@$(( $(date -u -d "$SYSTEM_START" +%s) + epoch_end_slot ))" +%H:%MZ)), where a hard fork to Dijkstra may take effect; shorten it, wait for the next epoch, or set ALLOW_EPOCH_CROSSING=1"
+    if [[ "${DRY_RUN:-0}" == 1 ]]; then say "dry run, era guard would refuse: $msg"; else echo "$msg" >&2; exit 1; fi
+  fi
+fi
+say "era $ERA"
 
 # 2. Plan.
 say "plan: $COUNT transactions over $DURATION, seed $SEED, lag $LAG, start hour $START_HOUR UTC"

@@ -40,7 +40,7 @@ if os.path.exists(path):
 outs = [f"{t['tx_id']}#{j}" for t in m["txs"] for j in range(len(t["outputs"]))]
 live = set()
 for k in range(0, len(outs), 300):
-    args = ["cardano-cli", "dijkstra", "query", "utxo", "--testnet-magic", magic, "--output-json"]
+    args = ["cardano-cli", "query", "utxo", "--testnet-magic", magic, "--output-json"]
     for o in outs[k:k + 300]:
         args += ["--tx-in", o]
     live |= set(json.loads(subprocess.check_output(args)))

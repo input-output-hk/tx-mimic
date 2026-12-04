@@ -8,6 +8,7 @@
 #
 # Usage (from the repository root):
 #   bash scripts/txflow-offline-check.sh PLAN.yaml [OUT_DIR]
+#   ERA=conway bash scripts/txflow-offline-check.sh PLAN.yaml [OUT_DIR]   # Conway encoding
 #
 # Writes OUT_DIR/<plan>.offline-context.yaml and OUT_DIR/<plan>.manifest.json
 # (OUT_DIR defaults to the plan's directory) and prints a size summary. Builds
@@ -39,12 +40,17 @@ mkdir -p "$OUT_DIR"
 PPARAMS="${PPARAMS:-$REPO_ROOT/data/musashi-pparams.json}"
 PPARAMS="$(cd "$(dirname "$PPARAMS")" && pwd)/$(basename "$PPARAMS")"
 [[ -r "$PPARAMS" ]] || { echo "cannot read protocol parameters $PPARAMS" >&2; exit 1; }
+# ERA [dijkstra]: the encoding to build (`conway` before Musashi's hard fork).
+ERA="${ERA:-dijkstra}"
+[[ "$ERA" == conway || "$ERA" == dijkstra ]] || { echo "ERA must be conway or dijkstra" >&2; exit 1; }
 sed -e 's/lovelace: 1000000000$/lovelace: 1000000000000000/' \
+    -e "s/^era: [a-z]*/era: $ERA/" \
     -e '/^pparams:$/,/^funding:$/{/^funding:$/!d}' \
     -e "s|^funding:$|pparams_file: $PPARAMS\nfunding:|" \
     "$TXFLOW_DIR/examples/demo-context.yaml" > "$CTX"
 grep -q 'lovelace: 1000000000000000$' "$CTX" || { echo "could not enlarge the demo context's funding UTxO" >&2; exit 1; }
 grep -q '^pparams_file: ' "$CTX" || { echo "could not point the demo context at $PPARAMS" >&2; exit 1; }
+grep -q "^era: $ERA" "$CTX" || { echo "could not set the demo context's era to $ERA" >&2; exit 1; }
 
 echo "== txflow check" >&2
 "$TXFLOW" check "$PLAN"

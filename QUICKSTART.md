@@ -3,7 +3,7 @@
 Build tx-mimic and run its default workload on the Musashi Leios testnet: 10,000 mainnet-shaped transactions over one hour, sampled from the proof-of-concept tables in [data/poc/](data/poc/README.md). One command, `run-batch`, plans the batch, funds it, submits it on schedule, checks inclusion, sweeps the leftover tADA back to the wallet, and writes a report. Choose the section that matches how you work. The [README](README.md) covers the settings and the design behind them.
 
 All three ways need:
-- **A funded Musashi wallet** in a directory `keys/`, holding `musashi-payment.skey` and `musashi-payment.address`. To make one with `cardano-cli`, then fund the address with tADA:
+- **A funded Musashi wallet** in a directory `keys/`, holding `musashi-payment.skey` and `musashi-payment.address`. To make one with `cardano-cli`, then fund the address with tADA (for example from the [Musashi faucet](https://faucet.leios.play.dev.cardano.org/basic-faucet)):
   ```bash
   mkdir -p keys
   cardano-cli address key-gen --verification-key-file keys/musashi-payment.vkey --signing-key-file keys/musashi-payment.skey
@@ -24,14 +24,14 @@ Linux only. You need `git`, `bash`, `gawk`, `jq`, `python3` (standard library on
    git clone https://github.com/input-output-hk/tx-mimic.git
    cd tx-mimic
    ```
-2. Get the Leios-prototype `cardano-node` and `cardano-cli` at the release this repository pins (the `version` in [nix/cardano-node-leios.nix](nix/cardano-node-leios.nix), `rc-2026w47` at the time of writing), and put them on `PATH`:
+2. Get the Leios-prototype `cardano-node` and `cardano-cli` at the release this repository pins (the `version` in [nix/cardano-node-leios.nix](nix/cardano-node-leios.nix), `rc-2026w49` at the time of writing, for the network respun on 2026-12-04), and put them on `PATH`:
    ```bash
-   REL=rc-2026w47
+   REL=rc-2026w49
    mkdir -p node && curl -fsSL "https://github.com/input-output-hk/ouroboros-leios/releases/download/$REL/cardano-node-leios-x86_64-linux.tar.gz" | tar -xz -C node
    export PATH="$PWD/node/bin:$PATH"
    cardano-cli --version
    ```
-3. Start the node with Musashi's network files from [nix/musashi/](nix/musashi/), in a second terminal (from the repository root, with the same `PATH`), and wait until `cardano-cli dijkstra query tip --testnet-magic 164` shows `"syncProgress": "100.00"` (the first sync takes a while). It runs from inside `nix/musashi/`, as in the node image, so that file names in the configuration resolve:
+3. Start the node with Musashi's network files from [nix/musashi/](nix/musashi/), in a second terminal (from the repository root, with the same `PATH`), and wait until `cardano-cli query tip --testnet-magic 164` shows `"syncProgress": "100.00"` (the first sync takes a while). It runs from inside `nix/musashi/`, as in the node image, so that file names in the configuration resolve:
    ```bash
    (cd nix/musashi && cardano-node run --config config.json --topology topology.json \
      --database-path ../../node/db --socket-path ../../musashi.socket --port 3001)
@@ -82,9 +82,9 @@ Two images run together in one Podman pod: the Musashi node, with its chain data
 3. Wait for the node to sync:
    ```bash
    podman logs -f tx-mimic-node        # Ctrl-C to stop following
-   podman exec tx-mimic-toolbox cardano-cli dijkstra query tip --testnet-magic 164
+   podman exec tx-mimic-toolbox cardano-cli query tip --testnet-magic 164
    ```
-4. Run. The pod knows the schedule of other regular load on Musashi and refuses to start a run that would overlap it; `WAIT_FOR_QUIET=1` makes it wait for the next quiet window instead:
+4. Run. The pod refuses to start while the node's mempool is more than 25% full; when the schedule of other regular load on Musashi is known, `QUIET_WINDOWS` makes it refuse a run that would overlap that load too, and `WAIT_FOR_QUIET=1` makes it wait for the next quiet window instead ([README.md](README.md), Quiet windows):
    ```bash
    podman exec -it -e DRY_RUN=1 tx-mimic-toolbox run-batch first-dryrun
    podman exec -it -e WAIT_FOR_QUIET=1 tx-mimic-toolbox run-batch first

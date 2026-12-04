@@ -10,6 +10,12 @@
 #   OUT_DIR/musashi-context.yaml   txflow context: era, magic, pparams_file,
 #                                  slots, and funding (the run key's path and
 #                                  its ADA-only UTxOs)
+# The era is the node's: `conway` or `dijkstra` (anything else is refused). The
+# respun Musashi (2026-12-04) starts in Conway and hard-forks to Dijkstra on
+# chain; txflow encodes for whichever the context names. The queries are
+# cardano-cli's era-independent `query` commands, so they work in either era.
+# A comment line `# epoch_end_slot: N` gives the first slot of the next epoch,
+# the earliest a hard fork can take effect (run-batch.sh's era guard reads it).
 # `slots.start` is the current tip plus START_DELAY_SLOTS (default 60, i.e. one
 # minute on Musashi's 1-second slots): the slot the schedule is expected to start
 # in. txflow reads it only for transactions with a validity window, so rebuild the
@@ -42,11 +48,12 @@ export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
-cli() { cardano-cli dijkstra "$@" --testnet-magic "$MAGIC"; }
+query() { cardano-cli query "$@" --testnet-magic "$MAGIC"; }
 
-TIP_JSON="$(cli query tip)"
-ERA="$(jq -r .era <<<"$TIP_JSON")"
+TIP_JSON="$(query tip)"
+ERA="$(jq -r '.era | ascii_downcase' <<<"$TIP_JSON")"
 TIP_SLOT="$(jq -r .slot <<<"$TIP_JSON")"
+EPOCH_END_SLOT=$(( TIP_SLOT + $(jq -r .slotsToEpochEnd <<<"$TIP_JSON") ))
 # The schedule starts DELAY slots after the later of the tip and the
 # wall-clock slot: the tip can trail the clock by a gap between blocks (166 s
 # on 2026-12-02, which started that run 2.4 min before the time run-batch.sh
@@ -54,12 +61,12 @@ TIP_SLOT="$(jq -r .slot <<<"$TIP_JSON")"
 SYSTEM_START="${SYSTEM_START:-$(jq -r .systemStart "$REPO_ROOT/nix/musashi/shelley-genesis.json")}"
 NOW_SLOT=$(( $(date -u +%s) - $(date -u -d "$SYSTEM_START" +%s) ))
 BASE_SLOT=$(( NOW_SLOT > TIP_SLOT ? NOW_SLOT : TIP_SLOT ))
-[[ "$ERA" == "Dijkstra" ]] || { echo "node reports era $ERA, expected Dijkstra" >&2; exit 1; }
+[[ "$ERA" == conway || "$ERA" == dijkstra ]] || { echo "node reports era $ERA, expected Conway or Dijkstra" >&2; exit 1; }
 
-cli query protocol-parameters --out-file "$OUT_DIR/musashi-pparams.json"
+query protocol-parameters --out-file "$OUT_DIR/musashi-pparams.json"
 
 # Only ADA-only UTxOs without datums or reference scripts may fund a txflow run.
-UTXOS="$(cli query utxo --address "$(cat "$ADDR_FILE")" --output-json |
+UTXOS="$(query utxo --address "$(cat "$ADDR_FILE")" --output-json |
   jq -r 'to_entries[]
          | select((.value.value | keys) == ["lovelace"]
                   and .value.referenceScript == null
@@ -70,9 +77,10 @@ UTXOS="$(cli query utxo --address "$(cat "$ADDR_FILE")" --output-json |
 {
   echo "# txflow chain context for Musashi, written by scripts/musashi-context.sh"
   echo "# at $(date -u +%Y-%m-%dT%H:%M:%SZ) from node tip slot $TIP_SLOT (wall-clock slot $NOW_SLOT). Rebuild before a real run."
+  echo "# epoch_end_slot: $EPOCH_END_SLOT"
   echo "network: testnet"
   echo "magic: $MAGIC"
-  echo "era: dijkstra"
+  echo "era: $ERA"
   echo "pparams_file: musashi-pparams.json"
   echo "slots: { start: $((BASE_SLOT + DELAY)), tip: $TIP_SLOT }"
   echo "funding:"
@@ -81,4 +89,4 @@ UTXOS="$(cli query utxo --address "$(cat "$ADDR_FILE")" --output-json |
   echo "$UTXOS"
 } > "$OUT_DIR/musashi-context.yaml"
 
-echo "wrote $OUT_DIR/musashi-context.yaml (tip slot $TIP_SLOT, $(( NOW_SLOT - TIP_SLOT )) s behind the clock; $(grep -c 'utxo:' "$OUT_DIR/musashi-context.yaml") funding UTxOs)" >&2
+echo "wrote $OUT_DIR/musashi-context.yaml (era $ERA, tip slot $TIP_SLOT, $(( NOW_SLOT - TIP_SLOT )) s behind the clock; $(grep -c 'utxo:' "$OUT_DIR/musashi-context.yaml") funding UTxOs)" >&2

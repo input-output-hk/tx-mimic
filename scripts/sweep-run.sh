@@ -59,7 +59,11 @@ WALLET="$(cat "${KEYS_DIR:-$REPO_ROOT/keys}/musashi-payment.address")"
 [[ -f "$MANIFEST" ]] || { echo "missing $MANIFEST" >&2; exit 1; }
 mkdir -p "$OUT"
 
-cli() { cardano-cli dijkstra "$@"; }
+# The sweep builds new transactions, so it uses the node's era now (Conway or
+# Dijkstra), not the manifest's.
+ERA="$(cardano-cli query tip --testnet-magic "$MAGIC" | jq -r '.era | ascii_downcase')"
+[[ "$ERA" == conway || "$ERA" == dijkstra ]] || { echo "node reports era $ERA, expected Conway or Dijkstra" >&2; exit 1; }
+cli() { cardano-cli "$ERA" "$@"; }
 
 # 1. The run key.
 if [[ ! -f "$SKEY" ]]; then

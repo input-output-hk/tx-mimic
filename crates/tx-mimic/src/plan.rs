@@ -248,9 +248,11 @@ pub struct Burner {
 
 /// The burner under Musashi's Plutus V3 cost model (protocol version 12),
 /// measured 2026-11-23 with txflow's `Calibration::predict` and checked
-/// against `Calibration::run` (journal/2026-11.md). Re-measure when the cost
-/// model changes; txflow evaluates every run anyway, so a stale calibration
-/// costs fidelity, not validity.
+/// against `Calibration::run` (journal/2026-11.md). Re-measured 2026-12-04
+/// under the respun Musashi's Plutus V3 cost model (its Conway genesis, 251
+/// entries) at protocol versions 11 and 12, with txflow v0.4.0: identical.
+/// Re-measure when the cost model changes; txflow evaluates every run anyway,
+/// so a stale calibration costs fidelity, not validity.
 pub const MUSASHI_BURNER: Burner = Burner {
     base_steps: 7_576_215,
     base_mem: 38_164,

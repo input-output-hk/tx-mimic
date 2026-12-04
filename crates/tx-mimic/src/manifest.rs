@@ -67,13 +67,21 @@ pub fn read_manifest(path: &std::path::Path) -> Result<HashMap<usize, BuiltTx>, 
 }
 
 /// Bytes txflow's label-674 attribution adds to a serialized transaction
-/// `[body, witnesses, auxiliary data]`: its map entry, or — when it is the
+/// `[body, witnesses, auxiliary data]` (Dijkstra) or `[body, witnesses,
+/// is_valid, auxiliary data]` (Conway): its map entry, or — when it is the
 /// only metadata — the whole auxiliary-data map (which would otherwise be
 /// `null`, one byte) plus the body's 35-byte auxiliary-data hash entry.
 pub fn attribution_bytes(b: &[u8]) -> Result<i64, String> {
-    let (_, _, i0) = header(b, 0)?;
+    let (mt, fields, i0) = header(b, 0)?;
+    if mt != 4 || !(3..=4).contains(&fields) {
+        return Err("transaction is not a 3- or 4-element array".into());
+    }
     let body_end = skip(b, i0)?;
-    let wit_end = skip(b, body_end)?;
+    let mut wit_end = skip(b, body_end)?;
+    if fields == 4 {
+        // Conway's is_valid flag sits between the witnesses and the auxiliary data.
+        wit_end = skip(b, wit_end)?;
+    }
     if b.get(wit_end).copied().unwrap_or(0) == 0xf6 {
         return Ok(0);
     }
@@ -132,6 +140,18 @@ fn skip(b: &[u8], i: usize) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conway_is_valid_flag_is_skipped() {
+        // [{}, {}, true, {674: "x"}]: as the Dijkstra form, after the flag.
+        let tx = [0x84, 0xa0, 0xa0, 0xf5, 0xa1, 0x19, 0x02, 0xa2, 0x61, b'x'];
+        assert_eq!(attribution_bytes(&tx).unwrap(), 6 - 1 + 35);
+        // [{}, {}, true, null]: no auxiliary data.
+        assert_eq!(
+            attribution_bytes(&[0x84, 0xa0, 0xa0, 0xf5, 0xf6]).unwrap(),
+            0
+        );
+    }
 
     #[test]
     fn attribution_alone_counts_the_whole_map_and_the_hash() {

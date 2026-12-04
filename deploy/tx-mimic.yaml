@@ -10,7 +10,7 @@
 # Run (deploy/play.sh fills in the work directory's absolute path):
 #   bash deploy/play.sh WORK_DIR             # e.g. bash deploy/play.sh ~/tx-mimic-work
 #   podman logs -f tx-mimic-node          # the node; first sync takes a while
-#   podman exec tx-mimic-toolbox cardano-cli dijkstra query tip --testnet-magic 164
+#   podman exec tx-mimic-toolbox cardano-cli query tip --testnet-magic 164
 #   podman exec -it tx-mimic-toolbox run-batch NAME          # once syncProgress is 100.00
 #   podman exec -it -e COUNT=28400 -e MAX_FEES_TADA=9500 tx-mimic-toolbox run-batch x25
 #   podman exec -it tx-mimic-toolbox bash   # tx-mimic, txflow, cardano-cli, run-batch, ...
@@ -73,16 +73,18 @@ spec:
           value: 300s
         - name: MAX_FEES_TADA
           value: "9000"
-        # Quiet-network gate and census (D26). John's 1,300-byte load on Musashi
-        # runs 2 h from every UTC hour divisible by 4 (as of 2026-12); clear
-        # QUIET_WINDOWS if that changes, e.g. after a respin. WAIT_FOR_QUIET=1
+        # Quiet-network gate and census (D26). Before the 2026-12-04 respin,
+        # John's 1,300-byte load ran 2 h from every UTC hour divisible by 4
+        # (QUIET_WINDOWS=4h@02:05-04:00, CENSUS_SIZES=1300). The respun network's
+        # regular load is not known yet, so no window is set and only the
+        # mempool gate applies; set both again once it is. WAIT_FOR_QUIET=1
         # waits for the next window instead of refusing.
         - name: QUIET_WINDOWS
-          value: 4h@02:05-04:00
+          value: ""
         - name: MEMPOOL_MAX_PCT
           value: "25"
         - name: CENSUS_SIZES
-          value: "1300"
+          value: ""
       volumeMounts:
         - name: work
           mountPath: /work
