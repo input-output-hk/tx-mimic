@@ -1,4 +1,4 @@
--- onchain_shape — per-transaction shape of a txgen run as included on chain
+-- onchain_shape — per-transaction shape of a tx-mimic run as included on chain
 --
 -- One row per transaction of a txflow manifest that db-sync has indexed, with
 -- the characteristics the fidelity check compares against the shape table

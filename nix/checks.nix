@@ -26,7 +26,7 @@ let
 in
 {
   lint =
-    runCommand "leios-txgen-lint"
+    runCommand "tx-mimic-lint"
       {
         nativeBuildInputs = [
           statix

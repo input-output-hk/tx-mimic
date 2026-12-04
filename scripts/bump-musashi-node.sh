@@ -3,7 +3,7 @@
 # D25): nix/cardano-node-leios.nix (version, the leios-prototype revision and
 # the Linux tarball hashes) and the network files in nix/musashi/ (Musashi's
 # config, topology, genesis files and peer snapshot from the Operations Book).
-# The same pin feeds the dev shell's cardano-cli, the leios-txgen image and the
+# The same pin feeds the dev shell's cardano-cli, the tx-mimic image and the
 # musashi-node image.
 #
 # Usage (from the repository root; needs gh, curl, jq, python3):

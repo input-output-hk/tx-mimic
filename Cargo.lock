@@ -367,7 +367,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "txgen"
+name = "tx-mimic"
 version = "0.2.0"
 dependencies = [
  "clap",

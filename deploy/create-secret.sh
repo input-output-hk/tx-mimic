@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # Store the funding wallet's signing key and address as the Podman secret
-# musashi-payment, which the leios-txgen pod mounts read-only at /keys
+# musashi-payment, which the tx-mimic pod mounts read-only at /keys
 # (design-history.md D25). On the host:
 #
 #   bash deploy/create-secret.sh KEYS_DIR    # e.g. keys/, holding musashi-payment.{skey,address}

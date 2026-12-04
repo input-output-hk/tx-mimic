@@ -5,7 +5,7 @@
 # run-batch.sh writes it at the end of every run; this reruns it, for example
 # on a run directory copied from elsewhere.
 #
-# Usage (from the repository root, or `run-report` in the leios-txgen image):
+# Usage (from the repository root, or `run-report` in the tx-mimic image):
 #   bash scripts/run-report.sh RUN_DIR
 #
 # Environment: LATE_MS [10000]; SYSTEM_START [systemStart of the packaged

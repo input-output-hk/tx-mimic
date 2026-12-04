@@ -1,22 +1,22 @@
-# Podman kube file: a Musashi node and the leios-txgen toolbox in one pod
+# Podman kube file: a Musashi node and the tx-mimic toolbox in one pod
 # (design-history.md D25). The two containers share the node's socket through
 # an in-pod volume, so no ssh forward is needed.
 #
 # One-time setup (host, in the repository):
 #   $(nix build --print-out-paths .#image-musashi-node) | podman load
-#   $(nix build --print-out-paths .#image-leios-txgen) | podman load
+#   $(nix build --print-out-paths .#image-tx-mimic) | podman load
 #   bash deploy/create-secret.sh keys        # musashi-payment.{skey,address} as a Podman secret
 #
 # Run (deploy/play.sh fills in the work directory's absolute path):
-#   bash deploy/play.sh WORK_DIR             # e.g. bash deploy/play.sh ~/leios-txgen-work
-#   podman logs -f leios-txgen-node          # the node; first sync takes a while
-#   podman exec leios-txgen-txgen cardano-cli dijkstra query tip --testnet-magic 164
-#   podman exec -it leios-txgen-txgen run-batch NAME          # once syncProgress is 100.00
-#   podman exec -it -e COUNT=28400 -e MAX_FEES_TADA=9500 leios-txgen-txgen run-batch x25
-#   podman exec -it leios-txgen-txgen bash   # txgen, txflow, cardano-cli, run-batch, ...
+#   bash deploy/play.sh WORK_DIR             # e.g. bash deploy/play.sh ~/tx-mimic-work
+#   podman logs -f tx-mimic-node          # the node; first sync takes a while
+#   podman exec tx-mimic-toolbox cardano-cli dijkstra query tip --testnet-magic 164
+#   podman exec -it tx-mimic-toolbox run-batch NAME          # once syncProgress is 100.00
+#   podman exec -it -e COUNT=28400 -e MAX_FEES_TADA=9500 tx-mimic-toolbox run-batch x25
+#   podman exec -it tx-mimic-toolbox bash   # tx-mimic, txflow, cardano-cli, run-batch, ...
 #
 # Tear down (the node's state volume and the work directory are kept):
-#   podman kube down deploy/leios-txgen.yaml
+#   podman kube down deploy/tx-mimic.yaml
 #
 # State: the node's chain database (immutable and volatile chunks and the
 # ledger snapshots) lives in the Podman named volume musashi-node-state,
@@ -26,7 +26,7 @@
 apiVersion: v1
 kind: Pod
 metadata:
-  name: leios-txgen
+  name: tx-mimic
 spec:
   restartPolicy: Always
   containers:
@@ -42,8 +42,8 @@ spec:
         - name: ipc
           mountPath: /ipc
 
-    - name: txgen
-      image: localhost/leios-txgen:latest
+    - name: toolbox
+      image: localhost/tx-mimic:latest
       stdin: true
       tty: true
       securityContext:
@@ -52,7 +52,7 @@ spec:
           drop: ["ALL"]
       env:
         # Fixed by the pod's layout.
-        - name: LEIOS_TXGEN_WORK
+        - name: TX_MIMIC_WORK
           value: /work
         - name: KEYS_DIR
           value: /keys

@@ -1,4 +1,4 @@
-# txgen, the workload planner (crates/txgen; design-history.md D24), with its
+# tx-mimic, the workload planner (crates/tx-mimic; design-history.md D24), with its
 # tests, which read the proof-of-concept table in data/poc.
 {
   lib,
@@ -8,8 +8,8 @@ let
   root = ../.;
 in
 rustPlatform.buildRustPackage {
-  pname = "txgen";
-  version = (lib.importTOML ../crates/txgen/Cargo.toml).package.version;
+  pname = "tx-mimic";
+  version = (lib.importTOML ../crates/tx-mimic/Cargo.toml).package.version;
 
   src = lib.fileset.toSource {
     inherit root;
@@ -24,15 +24,15 @@ rustPlatform.buildRustPackage {
   cargoLock.lockFile = ../Cargo.lock;
   cargoBuildFlags = [
     "-p"
-    "txgen"
+    "tx-mimic"
   ];
   cargoTestFlags = [
     "-p"
-    "txgen"
+    "tx-mimic"
   ];
 
   meta = {
     description = "Plan mainnet-like Cardano transaction workloads as txflow experiment specs";
-    mainProgram = "txgen";
+    mainProgram = "tx-mimic";
   };
 }

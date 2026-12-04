@@ -49,4 +49,4 @@ source musashi-dbsync.env
 bash scripts/onchain-timing.sh runs/RUN
 ```
 
-The plan's own timing is checked against mainnet by `txgen check`; this script measures what the submitter and the chain change. The first results (`batch-20261123b`, 2026-11-24) are in [journal/2026-11.md](../journal/2026-11.md).
+The plan's own timing is checked against mainnet by `tx-mimic check`; this script measures what the submitter and the chain change. The first results (`batch-20261123b`, 2026-11-24) are in [journal/2026-11.md](../journal/2026-11.md).

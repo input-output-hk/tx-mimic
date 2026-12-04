@@ -7,7 +7,7 @@
 # tarballs. Building from source instead pulls a haskell.nix closure with
 # import-from-derivation and, without cache.iog.io, a GHC build.
 #
-# Used by txgen work on Musashi: `cardano-cli dijkstra query …` for txflow's
+# Used by tx-mimic work on Musashi: `cardano-cli dijkstra query …` for txflow's
 # chain context (protocol parameters, tip, funding UTxOs) and
 # `cardano-cli dijkstra transaction submit` for smoke tests. Note that
 # `cardano-cli latest` is Conway; Musashi (Dijkstra era) needs `dijkstra`.
@@ -20,7 +20,7 @@
 # rewrites `version`, `rev` and both Linux hashes below, refreshes the network
 # files in nix/musashi/, and prints the release notes: look for "respin" or
 # "resync" before committing a bump. The same pin is the dev shell's
-# cardano-cli, the leios-txgen image's cardano-cli and the musashi-node image's
+# cardano-cli, the tx-mimic image's cardano-cli and the musashi-node image's
 # node.
 {
   lib,

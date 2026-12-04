@@ -1,4 +1,4 @@
--- timing — parameters of the layered arrival-rate model for leios-txgen (timing schema version 1)
+-- timing — parameters of the layered arrival-rate model for tx-mimic (timing schema version 1)
 --
 -- Model (design-history.md D10): arrivals are Poisson with rate
 --   rate(t) = mean_rate × diurnal(t) × Π_k exp(OU_k(t))

@@ -3,18 +3,18 @@
 # wait for inclusion, sweep the run address back to the wallet, summarize.
 #
 # Usage (from the repository root, inside `nix develop`, with a node socket):
-#   bash scripts/run-batch.sh NAME [extra txgen plan options ...]
-# or, in the leios-txgen image (design-history.md D25), `run-batch NAME ...`.
+#   bash scripts/run-batch.sh NAME [extra tx-mimic plan options ...]
+# or, in the tx-mimic image (design-history.md D25), `run-batch NAME ...`.
 #
 # Two directories: the install root (this script's parent: the repository, or
-# share/leios-txgen in the package), which holds scripts/, sql/, analysis/ and
-# data/; and the working directory LEIOS_TXGEN_WORK [the install root], which
+# share/tx-mimic in the package), which holds scripts/, sql/, analysis/ and
+# data/; and the working directory TX_MIMIC_WORK [the install root], which
 # holds runs/, keys/ and the default node socket. In a checkout they are the
 # same, so nothing changes there.
 #
 # NAME becomes the run directory runs/YYYY-MM-DD-NAME (the local date; it must not
-# exist yet) and the txflow experiment leios-txgen-NAME. Extra arguments are
-# passed to `txgen plan` and `txgen check` (for example --no-cleanup or --max-depth 30).
+# exist yet) and the txflow experiment tx-mimic-NAME. Extra arguments are
+# passed to `tx-mimic plan` and `tx-mimic check` (for example --no-cleanup or --max-depth 30).
 #
 # Environment (defaults in brackets):
 #   COUNT [10000]  DURATION [1h]  LAG [300s]  workload size, length and output lag
@@ -26,7 +26,7 @@
 #   SHAPE [data/poc/tx_shape.tsv.gz]  TIMING [data/poc/timing.yaml]  (in the install root)
 #   TXFLOW [built by scripts/txflow.sh]  in a checkout, txflow at the release
 #                  pinned in nix/txflow.json (D27); the package sets it
-#   TXGEN [$CARGO_TARGET_DIR or target, /release/txgen]  txgen (Rust; D24); in a
+#   TX_MIMIC [$CARGO_TARGET_DIR or target, /release/tx-mimic]  tx-mimic (Rust; D24); in a
 #                  checkout, built with cargo before every run (a no-op when it is up
 #                  to date); the package sets it
 #   KEYS_DIR [WORK/keys]  musashi-payment.skey and musashi-payment.address
@@ -63,9 +63,9 @@
 #
 # Steps and their scripts:
 #   1. context      scripts/musashi-context.sh (tip, pparams, wallet UTxOs)
-#   2. plan         txgen plan, with --start-hour-utc set to the schedule's start
+#   2. plan         tx-mimic plan, with --start-hour-utc set to the schedule's start
 #   3. materialise  txflow materialise
-#   4. check        txgen check --manifest (exit if fidelity fails), fee guard
+#   4. check        tx-mimic check --manifest (exit if fidelity fails), fee guard
 #   5. submit       scripts/submit-manifest.sh, or txflow fund + replay
 #   6. inclusion    scripts/check-inclusion.sh, repeated until every accepted
 #                   transaction is on chain (or SETTLE_TRIES [6] checks, 2 min apart)
@@ -84,13 +84,13 @@ set -euo pipefail
 main() {
 
 if [[ $# -lt 1 || "$1" == -* ]]; then
-  echo "usage: bash $0 NAME [extra txgen plan options ...]" >&2
+  echo "usage: bash $0 NAME [extra tx-mimic plan options ...]" >&2
   exit 2
 fi
 NAME="$1"; shift
 EXTRA=("$@")
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WORK="$(cd "${LEIOS_TXGEN_WORK:-$REPO_ROOT}" && pwd)"
+WORK="$(cd "${TX_MIMIC_WORK:-$REPO_ROOT}" && pwd)"
 cd "$WORK"
 # A file of the install root, relative when the install root is the working
 # directory (so a checkout's recorded commands stay as they were).
@@ -130,7 +130,7 @@ if [[ "$SUBMITTER" == txflow && "$CENSUS" == 1 ]] && (( REPLAY_CONNECTIONS + 1 >
 fi
 export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$WORK/musashi.socket}"
 RUN_DIR="runs/$(date +%Y-%m-%d)-$NAME"
-EXPERIMENT="leios-txgen-$NAME"
+EXPERIMENT="tx-mimic-$NAME"
 
 say() { echo "== $(date -u +%H:%M:%SZ) $*" >&2; }
 
@@ -219,7 +219,7 @@ quiet_gate() {
     break
   done
 }
-# Seconds in 1h, 10m, 300s or a bare number (txgen's duration forms).
+# Seconds in 1h, 10m, 300s or a bare number (tx-mimic's duration forms).
 dur_s() {
   local v="$1"
   case "$v" in
@@ -241,11 +241,11 @@ if (( CHECKOUT )); then
   git check-ignore -q "$RUN_DIR/run.skey" || { echo "$RUN_DIR is not git-ignored; refusing" >&2; exit 1; }
 fi
 
-if [[ -z "${TXGEN:-}" ]]; then
-  (( CHECKOUT )) || { echo "TXGEN is not set and this is not a checkout to build it in" >&2; exit 1; }
-  say "building txgen"
-  cargo build --release --quiet -p txgen || { echo "txgen did not build" >&2; exit 1; }
-  TXGEN="${CARGO_TARGET_DIR:-$REPO_ROOT/target}/release/txgen"
+if [[ -z "${TX_MIMIC:-}" ]]; then
+  (( CHECKOUT )) || { echo "TX_MIMIC is not set and this is not a checkout to build it in" >&2; exit 1; }
+  say "building tx-mimic"
+  cargo build --release --quiet -p tx-mimic || { echo "tx-mimic did not build" >&2; exit 1; }
+  TX_MIMIC="${CARGO_TARGET_DIR:-$REPO_ROOT/target}/release/tx-mimic"
 fi
 if [[ -z "$TXFLOW" ]]; then
   (( CHECKOUT )) || { echo "TXFLOW is not set and this is not a checkout to build it in" >&2; exit 1; }
@@ -273,10 +273,10 @@ START_HOUR="$(date -u -d "@$t_start" +'%H %M' | awk '{printf "%.4f", $1 + $2 / 6
 # 2. Plan.
 say "plan: $COUNT transactions over $DURATION, seed $SEED, lag $LAG, start hour $START_HOUR UTC"
 INPUTS=(--shape "$SHAPE" --timing "$TIMING" --count "$COUNT" --duration "$DURATION" --seed "$SEED" --lag "$LAG" --start-hour-utc "$START_HOUR" "${EXTRA[@]}")
-# The transport is a plan option only (`txgen check` does not take it).
+# The transport is a plan option only (`tx-mimic check` does not take it).
 PLAN_ONLY=()
 [[ "$SUBMITTER" == txflow ]] && PLAN_ONLY=(--via n2c)
-"$TXGEN" plan "${INPUTS[@]}" "${PLAN_ONLY[@]}" --experiment "$EXPERIMENT" --out "$RUN_DIR/plan.yaml"
+"$TX_MIMIC" plan "${INPUTS[@]}" "${PLAN_ONLY[@]}" --experiment "$EXPERIMENT" --out "$RUN_DIR/plan.yaml"
 
 # 3. Materialise (the context names its pparams file relative to itself).
 say "materialise"
@@ -284,7 +284,7 @@ say "materialise"
 
 # 4. Fidelity of the built transactions, and the fee guard.
 say "fidelity check against the manifest"
-if ! "$TXGEN" check "${INPUTS[@]}" --manifest "$RUN_DIR/manifest.json" --report "$RUN_DIR/fidelity.yaml"; then
+if ! "$TX_MIMIC" check "${INPUTS[@]}" --manifest "$RUN_DIR/manifest.json" --report "$RUN_DIR/fidelity.yaml"; then
   [[ "${ALLOW_FIDELITY_FAIL:-0}" == 1 ]] || { echo "fidelity fails (see $RUN_DIR/fidelity.yaml); ALLOW_FIDELITY_FAIL=1 submits anyway" >&2; exit 1; }
   say "fidelity fails; continuing anyway (ALLOW_FIDELITY_FAIL=1)"
 fi
@@ -326,7 +326,7 @@ fi
 # 8. Summary.
 {
   echo "run:        $RUN_DIR  (experiment $EXPERIMENT)"
-  echo "plan:       txgen plan ${INPUTS[*]}"
+  echo "plan:       tx-mimic plan ${INPUTS[*]}"
   echo "manifest:   $N_TXS transactions; $(jq -r '[.txs[] | .kind] | group_by(.) | map("\(.[0]) \(length)") | join(", ")' "$RUN_DIR/manifest.json")"
   echo "fidelity:   $(grep -m1 -E '^ *verdict:' "$RUN_DIR/fidelity.yaml" | sed 's/^ *//') (details in fidelity.yaml)"
   echo "fees:       $(awk -v f="$FEES" 'BEGIN { printf "%.6f", f / 1e6 }') tADA (manifest)"

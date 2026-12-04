@@ -1,12 +1,12 @@
 [package]
-name = "txgen"
+name = "tx-mimic"
 version = "0.2.0"
 edition = "2021"
-description = "Plan mainnet-like Cardano transaction workloads as txflow experiment specs (leios-txgen)"
+description = "Plan mainnet-like Cardano transaction workloads as txflow experiment specs (tx-mimic)"
 publish = false
 
 [[bin]]
-name = "txgen"
+name = "tx-mimic"
 path = "src/main.rs"
 
 [dependencies]

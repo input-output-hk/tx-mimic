@@ -1,4 +1,4 @@
--- tx_shape — per-transaction shape table for leios-txgen (table schema version 2)
+-- tx_shape — per-transaction shape table for tx-mimic (table schema version 2)
 --
 -- One row per sampled valid mainnet transaction, with 20 columns of integer
 -- characteristics in native units (bytes, execution units, counts). This is

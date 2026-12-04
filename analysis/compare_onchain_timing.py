@@ -12,7 +12,7 @@ of the same transactions: scheduled (the plan's release times), submitted (when
 the submitter first called the node), next block (the first block at or after
 the scheduled time, the quantization blocks alone would impose) and included
 (block time, whole seconds).
-The plan itself is checked against mainnet by `txgen check`; this script
+The plan itself is checked against mainnet by `tx-mimic check`; this script
 measures what the submitter and the chain do to it.
 """
 

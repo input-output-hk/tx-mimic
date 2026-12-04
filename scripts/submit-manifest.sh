@@ -20,7 +20,7 @@
 #    burst. Every call to the node (submit or query) takes one of NODE_SLOTS
 #    slots (default and maximum 8; AGENTS.md), so at most 8 connections to the
 #    node are open at once, however many jobs are waiting. Concurrent submissions can reach the node out of order, which is
-#    safe for txgen plans: a child is scheduled at least the plan's lag (60 s by
+#    safe for tx-mimic plans: a child is scheduled at least the plan's lag (60 s by
 #    default) after its parent.
 #
 # Retries. A transaction rejected because inputs are missing (BadInputsUTxO, or

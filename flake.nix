@@ -1,5 +1,5 @@
 {
-  description = "leios-txgen: mainnet-shaped Cardano transaction workloads for Leios testnets (txgen, txflow, run-batch) and their images";
+  description = "tx-mimic: mainnet-shaped Cardano transaction workloads for Leios testnets (tx-mimic, txflow, run-batch) and their images";
 
   inputs = {
     # Release channel rather than nixos-unstable: this is a long-lived shared
@@ -11,18 +11,18 @@
   };
 
   # STRATEGY (2026-11-24, design-history.md D24, D25). Everything we build is
-  # Rust (txgen here, txflow from its repository at a pinned release) and is
+  # Rust (tx-mimic here, txflow from its repository at a pinned release) and is
   # built with nixpkgs' rustPlatform from the Cargo.lock files; Cardano node
   # binaries are upstream's prebuilt static releases. There is no Haskell
-  # toolchain, haskell.nix or CHaP any more: the Haskell txgen was retired
+  # toolchain, haskell.nix or CHaP any more: the Haskell tx-mimic was retired
   # after the Rust port reproduced it byte for byte (D24), and with it the
   # iohk-nix input, whose crypto libraries only cardano-api needed.
   #
-  # Outputs: packages txgen, txflow, cardano-cli, cardano-node-leios,
-  # leios-txgen-scripts and the two images (image-leios-txgen,
+  # Outputs: packages tx-mimic, txflow, cardano-cli, cardano-node-leios,
+  # tx-mimic-scripts and the two images (image-tx-mimic,
   # image-musashi-node; streamed, so load with
-  # `$(nix build --print-out-paths .#image-leios-txgen) | podman load`);
-  # checks (`nix flake check`: lint, the Rust builds with txgen's tests, the
+  # `$(nix build --print-out-paths .#image-tx-mimic) | podman load`);
+  # checks (`nix flake check`: lint, the Rust builds with tx-mimic's tests, the
   # scripts package and the images).
   # Building happens on the host; the agent container cannot build.
 
@@ -102,7 +102,7 @@
             mainProgram = "cardano-cli";
           };
         };
-        # cardano-cli alone (a copy of the static binary), so the txgen image
+        # cardano-cli alone (a copy of the static binary), so the tx-mimic image
         # does not carry cardano-node and the other tools.
         cardano-cli =
           pkgs.runCommand "cardano-cli-leios-${cardano-node-leios.version}"
@@ -120,17 +120,17 @@
 
         # txflow at the release pinned in nix/txflow.json (D27).
         txflow = pkgs.callPackage ./nix/txflow.nix { };
-        txgen = pkgs.callPackage ./nix/txgen.nix { };
-        leios-txgen-scripts = pkgs.callPackage ./nix/leios-txgen-scripts.nix {
-          inherit cardano-cli txgen txflow;
+        tx-mimic = pkgs.callPackage ./nix/tx-mimic.nix { };
+        tx-mimic-scripts = pkgs.callPackage ./nix/tx-mimic-scripts.nix {
+          inherit cardano-cli tx-mimic txflow;
         };
         images = pkgs.callPackage ./nix/images.nix {
           inherit
             cardano-node-leios
             cardano-cli
-            txgen
+            tx-mimic
             txflow
-            leios-txgen-scripts
+            tx-mimic-scripts
             ;
           revision = self.rev or self.dirtyRev or "unknown";
         };
@@ -138,28 +138,28 @@
       in
       {
         packages = {
-          inherit txgen txflow;
-          default = txgen;
+          inherit tx-mimic txflow;
+          default = tx-mimic;
         }
         // lib.optionalAttrs (cardanoNodeAssets ? ${system}) { inherit cardano-node-bin; }
         // lib.optionalAttrs nodeAvailable {
-          inherit cardano-node-leios cardano-cli leios-txgen-scripts;
+          inherit cardano-node-leios cardano-cli tx-mimic-scripts;
         }
         // lib.optionalAttrs (nodeAvailable && pkgs.stdenv.isLinux) {
-          image-leios-txgen = images.leios-txgen;
+          image-tx-mimic = images.tx-mimic;
           image-musashi-node = images.musashi-node;
         };
 
-        # `nix flake check`: the lint (nix/checks.nix), txgen with its tests
+        # `nix flake check`: the lint (nix/checks.nix), tx-mimic with its tests
         # (its build runs `cargo test`), txflow at its pinned release, and, where
         # they build, the scripts package and both images.
         checks = {
           inherit (pkgs.callPackage ./nix/checks.nix { }) lint;
-          inherit txgen txflow;
+          inherit tx-mimic txflow;
         }
-        // lib.optionalAttrs nodeAvailable { inherit leios-txgen-scripts; }
+        // lib.optionalAttrs nodeAvailable { inherit tx-mimic-scripts; }
         // lib.optionalAttrs (nodeAvailable && pkgs.stdenv.isLinux) {
-          image-leios-txgen = images.leios-txgen;
+          image-tx-mimic = images.tx-mimic;
           image-musashi-node = images.musashi-node;
         };
 
@@ -192,7 +192,7 @@
               pkgs.yamllint # lints deploy/ kube YAML
               pkgs.kubeconform # schema-checks kube YAML before `podman kube play`
 
-              # --- Rust: txgen (crates/txgen; D24) and txflow (built by scripts/txflow.sh; D27) ---
+              # --- Rust: tx-mimic (crates/tx-mimic; D24) and txflow (built by scripts/txflow.sh; D27) ---
               # Toolchain from nixpkgs, not rustup/fenix: txflow pins no
               # rust-toolchain file and its CI uses plain `stable`, so one
               # nixpkgs-pinned stable toolchain is enough. Bump with nixpkgs.

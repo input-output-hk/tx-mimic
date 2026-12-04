@@ -33,7 +33,7 @@ pub fn render(timing: &Timing, dur_ms: i64, plan: &Plan) -> String {
     let times: Vec<i64> = plan.txs.iter().map(|t| t.time_ms).collect();
     let implied_rate = n as f64 / (dur_ms as f64 / 1000.0);
     let mut out =
-        String::from("# txgen plan report (design-history.md D13, D18, D20, D22, D24)\nplan:\n");
+        String::from("# tx-mimic plan report (design-history.md D13, D18, D20, D22, D24)\nplan:\n");
     let mut kv = |ind: usize, key: &str, val: String| {
         let _ = writeln!(out, "{:ind$}{key}: {val}", "");
     };

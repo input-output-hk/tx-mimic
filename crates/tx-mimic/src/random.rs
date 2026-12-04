@@ -1,5 +1,5 @@
 //! Deterministic pseudo-random numbers: SplitMix64, as in Haskell's
-//! `splitmix` package (the generator the Haskell txgen used), so the same
+//! `splitmix` package (the generator the Haskell version used), so the same
 //! seed gives the same stream. Everything random threads a [`Gen`]
 //! explicitly (AGENTS.md: the sampler and temporal model are pure and
 //! seedable).

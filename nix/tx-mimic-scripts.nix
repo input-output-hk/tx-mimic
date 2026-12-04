@@ -1,13 +1,13 @@
 # The batch workflow as installed commands (design-history.md D25):
-# share/leios-txgen holds scripts/, sql/, the two on-chain comparisons from
+# share/tx-mimic holds scripts/, sql/, the two on-chain comparisons from
 # analysis/, data/ (the proof-of-concept inputs and Musashi's protocol
 # parameters) and Musashi's Shelley genesis (its systemStart, for slot times in
 # the run report; D26), laid out as in the repository, so the scripts find them
 # relative to themselves. bin/ holds wrappers (run-batch, run-report,
 # sweep-run, check-inclusion, and the optional db-sync comparisons
 # onchain-timing and onchain-shape) that pin every tool the
-# scripts call on PATH and set the packaged txgen and txflow. The working
-# directory (runs/, keys/) is LEIOS_TXGEN_WORK, by default the current
+# scripts call on PATH and set the packaged tx-mimic and txflow. The working
+# directory (runs/, keys/) is TX_MIMIC_WORK, by default the current
 # directory.
 {
   lib,
@@ -24,12 +24,12 @@
   python3,
   postgresql,
   cardano-cli,
-  txgen,
+  tx-mimic,
   txflow,
 }:
 let
-  share = runCommand "leios-txgen-share" { } ''
-    d=$out/share/leios-txgen
+  share = runCommand "tx-mimic-share" { } ''
+    d=$out/share/tx-mimic
     mkdir -p $d/data $d/analysis $d/nix/musashi
     cp -r ${../scripts} $d/scripts
     cp -r ${../sql} $d/sql
@@ -53,7 +53,7 @@ let
     ]))
     postgresql # psql, for the optional onchain-timing and onchain-shape against db-sync
     cardano-cli
-    txgen
+    tx-mimic
     txflow
   ];
 
@@ -62,15 +62,15 @@ let
     writeShellApplication {
       inherit name runtimeInputs;
       text = ''
-        export LEIOS_TXGEN_WORK="''${LEIOS_TXGEN_WORK:-$PWD}"
-        export TXGEN="''${TXGEN:-${lib.getExe txgen}}"
+        export TX_MIMIC_WORK="''${TX_MIMIC_WORK:-$PWD}"
+        export TX_MIMIC="''${TX_MIMIC:-${lib.getExe tx-mimic}}"
         export TXFLOW="''${TXFLOW:-${lib.getExe txflow}}"
-        exec ${lib.getExe bash} ${share}/share/leios-txgen/scripts/${name}.sh "$@"
+        exec ${lib.getExe bash} ${share}/share/tx-mimic/scripts/${name}.sh "$@"
       '';
     };
 in
 symlinkJoin {
-  name = "leios-txgen-scripts";
+  name = "tx-mimic-scripts";
   paths = [
     share
   ]
@@ -82,5 +82,5 @@ symlinkJoin {
     "onchain-timing"
     "onchain-shape"
   ];
-  meta.description = "leios-txgen's batch workflow (run-batch and its steps) with its data";
+  meta.description = "tx-mimic's batch workflow (run-batch and its steps) with its data";
 }

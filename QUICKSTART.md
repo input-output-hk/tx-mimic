@@ -1,6 +1,6 @@
 # Quick start
 
-Build leios-txgen and run its default workload on the Musashi Leios testnet: 10,000 mainnet-shaped transactions over one hour, sampled from the proof-of-concept tables in [data/poc/](data/poc/README.md). One command, `run-batch`, plans the batch, funds it, submits it on schedule, checks inclusion, sweeps the leftover tADA back to the wallet, and writes a report. Choose the section that matches how you work. The [README](README.md) covers the settings and the design behind them.
+Build tx-mimic and run its default workload on the Musashi Leios testnet: 10,000 mainnet-shaped transactions over one hour, sampled from the proof-of-concept tables in [data/poc/](data/poc/README.md). One command, `run-batch`, plans the batch, funds it, submits it on schedule, checks inclusion, sweeps the leftover tADA back to the wallet, and writes a report. Choose the section that matches how you work. The [README](README.md) covers the settings and the design behind them.
 
 All three ways need:
 - **A funded Musashi wallet** in a directory `keys/`, holding `musashi-payment.skey` and `musashi-payment.address`. To make one with `cardano-cli`, then fund the address with tADA:
@@ -21,8 +21,8 @@ Linux only. You need `git`, `bash`, `gawk`, `jq`, `python3` (standard library on
 
 1. Clone:
    ```bash
-   git clone <this repository> leios-txgen
-   cd leios-txgen
+   git clone https://github.com/input-output-hk/tx-mimic.git
+   cd tx-mimic
    ```
 2. Get the Leios-prototype `cardano-node` and `cardano-cli` at the release this repository pins (the `version` in [nix/cardano-node-leios.nix](nix/cardano-node-leios.nix), `rc-2026w47` at the time of writing), and put them on `PATH`:
    ```bash
@@ -36,7 +36,7 @@ Linux only. You need `git`, `bash`, `gawk`, `jq`, `python3` (standard library on
    (cd nix/musashi && cardano-node run --config config.json --topology topology.json \
      --database-path ../../node/db --socket-path ../../musashi.socket --port 3001)
    ```
-4. Create and fund `keys/` (above), then run. The first run builds `txgen`, and txflow at its pinned release, with `cargo`:
+4. Create and fund `keys/` (above), then run. The first run builds `tx-mimic`, and txflow at its pinned release, with `cargo`:
    ```bash
    DRY_RUN=1 bash scripts/run-batch.sh first-dryrun
    bash scripts/run-batch.sh first
@@ -48,8 +48,8 @@ With a flakes-enabled Nix on Linux, the flake pins every tool, including `cardan
 
 1. Clone and enter the development shell:
    ```bash
-   git clone <this repository> leios-txgen
-   cd leios-txgen
+   git clone https://github.com/input-output-hk/tx-mimic.git
+   cd tx-mimic
    nix develop
    ```
 2. Start the node (in a second `nix develop` shell) and wait for it to sync, as in step 3 above:
@@ -63,30 +63,30 @@ With a flakes-enabled Nix on Linux, the flake pins every tool, including `cardan
    bash scripts/run-batch.sh first
    ```
 
-The packaged commands do the same from any directory, which then holds `keys/`, `musashi.socket` and `runs/`: `nix shell .#leios-txgen-scripts`, then `run-batch first`.
+The packaged commands do the same from any directory, which then holds `keys/`, `musashi.socket` and `runs/`: `nix shell .#tx-mimic-scripts`, then `run-batch first`.
 
 ## Container users
 
-Two images run together in one Podman pod: the Musashi node, with its chain database in a named volume, and a toolbox holding `run-batch` and everything it needs. You need Podman, and the two images. The images are built with Nix; if you have no Nix, ask someone who has to build them and give you the archives (`podman save -o leios-txgen.tar localhost/leios-txgen:latest`, likewise `musashi-node`), and load them with `podman load -i FILE.tar` instead of step 1.
+Two images run together in one Podman pod: the Musashi node, with its chain database in a named volume, and a toolbox holding `run-batch` and everything it needs. You need Podman, and the two images. The images are built with Nix; if you have no Nix, ask someone who has to build them and give you the archives (`podman save -o tx-mimic.tar localhost/tx-mimic:latest`, likewise `musashi-node`), and load them with `podman load -i FILE.tar` instead of step 1.
 
 1. Build and load the images (in a clone, with Nix):
    ```bash
    $(nix build --print-out-paths .#image-musashi-node) | podman load
-   $(nix build --print-out-paths .#image-leios-txgen) | podman load
+   $(nix build --print-out-paths .#image-tx-mimic) | podman load
    ```
 2. Store the wallet as a Podman secret, and start the pod with a work directory for the runs:
    ```bash
    bash deploy/create-secret.sh keys
-   bash deploy/play.sh ~/leios-txgen-work
+   bash deploy/play.sh ~/tx-mimic-work
    ```
 3. Wait for the node to sync:
    ```bash
-   podman logs -f leios-txgen-node        # Ctrl-C to stop following
-   podman exec leios-txgen-txgen cardano-cli dijkstra query tip --testnet-magic 164
+   podman logs -f tx-mimic-node        # Ctrl-C to stop following
+   podman exec tx-mimic-toolbox cardano-cli dijkstra query tip --testnet-magic 164
    ```
 4. Run. The pod knows the schedule of other regular load on Musashi and refuses to start a run that would overlap it; `WAIT_FOR_QUIET=1` makes it wait for the next quiet window instead:
    ```bash
-   podman exec -it -e DRY_RUN=1 leios-txgen-txgen run-batch first-dryrun
-   podman exec -it -e WAIT_FOR_QUIET=1 leios-txgen-txgen run-batch first
+   podman exec -it -e DRY_RUN=1 tx-mimic-toolbox run-batch first-dryrun
+   podman exec -it -e WAIT_FOR_QUIET=1 tx-mimic-toolbox run-batch first
    ```
-   The results are in `~/leios-txgen-work/runs/`. Stop the pod with `podman kube down deploy/leios-txgen.yaml`; the node's database survives for the next start.
+   The results are in `~/tx-mimic-work/runs/`. Stop the pod with `podman kube down deploy/tx-mimic.yaml`; the node's database survives for the next start.

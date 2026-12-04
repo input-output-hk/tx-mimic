@@ -56,7 +56,7 @@ FINISHED_LOCAL="$(q "SELECT to_char(now() AT TIME ZONE 'America/Denver', 'YYYY-M
 SCHEMA_VERSION="$(q "SELECT stage_one || '.' || stage_two || '.' || stage_three FROM schema_version")"
 
 {
-  echo "# leios-txgen timing spec (timing schema version 1; design-history.md D10)."
+  echo "# tx-mimic timing spec (timing schema version 1; design-history.md D10)."
   echo "#"
   echo "# Arrivals are Poisson with rate"
   echo "#   rate(t) = mean_rate × diurnal(t) × Π layers"

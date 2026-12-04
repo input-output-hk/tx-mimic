@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Validate a txgen plan against txflow offline: `txflow check`, then `txflow
+# Validate a tx-mimic plan against txflow offline: `txflow check`, then `txflow
 # materialise` against txflow's public dummy chain context (a well-known key
 # that controls no funds, and a fake UTxO) with Musashi's protocol parameters
 # (data/musashi-pparams.json, or PPARAMS=FILE), then compare the built sizes with

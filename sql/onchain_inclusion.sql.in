@@ -1,4 +1,4 @@
--- onchain_inclusion — the block that included each transaction of a txgen run
+-- onchain_inclusion — the block that included each transaction of a tx-mimic run
 --
 -- One row per transaction of a txflow manifest that db-sync has indexed: its id,
 -- block number, slot and block time. With the run's submission log, this gives

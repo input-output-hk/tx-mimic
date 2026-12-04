@@ -1,4 +1,4 @@
-# 🤖 Lessons learned — leios-txgen
+# 🤖 Lessons learned — tx-mimic
 
 Resolved gotchas, false starts, and fixes. Append-only: correct with a dated note, never a silent rewrite. Newest first.
 

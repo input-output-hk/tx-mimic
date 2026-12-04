@@ -1,4 +1,4 @@
-# leios-txgen
+# tx-mimic
 
 Plans Cardano transaction workloads that mimic mainnet, for load testing Leios testnets such as Musashi. It samples a transaction-shape table and a timing spec, both extracted from mainnet with cardano-db-sync, and writes a [txflow](https://github.com/input-output-hk/txflow) experiment spec. txflow then funds, builds, signs and submits it.
 
@@ -8,11 +8,11 @@ To build it and run the default workload on Musashi, without Nix, with Nix, or i
 
 ## Usage
 
-`txgen` is Rust, in [crates/txgen](crates/txgen) (D24). Build and test it inside the Nix dev shell ([flake.nix](flake.nix)):
+`tx-mimic` is Rust, in [crates/tx-mimic](crates/tx-mimic) (D24). Build and test it inside the Nix dev shell ([flake.nix](flake.nix)):
 
 ```bash
-cargo build --release -p txgen      # target/release/txgen
-cargo test -p txgen
+cargo build --release -p tx-mimic      # target/release/tx-mimic
+cargo test -p tx-mimic
 ```
 
 The first implementation was Haskell; it was retired on 2026-11-24 after the Rust version wrote byte-identical plans and reports for the same inputs and seed (D24, D25; it is in git history).
@@ -20,7 +20,7 @@ The first implementation was Haskell; it was retired on 2026-11-24 after the Rus
 Plan 10,000 transactions over one hour from the proof-of-concept inputs in [data/poc/](data/poc/README.md):
 
 ```bash
-target/release/txgen plan \
+target/release/tx-mimic plan \
   --shape data/poc/tx_shape.tsv.gz --timing data/poc/timing.yaml \
   --count 10000 --duration 1h --seed 42 --start-hour-utc 15 \
   --out run.yaml
@@ -30,7 +30,7 @@ This writes:
 - `run.yaml`: a txflow experiment spec (`version: 0`) with explicit funding `sources`, workload transactions (`t…`, label `workload`), clean-up transactions (`c…`, label `cleanup`, D14) that consolidate every leftover output, and one schedule release per transaction;
 - `run.report.yaml`: the funding the wallet must offer (`funding_required_lovelace`, an upper bound including txflow's funding-fee reserve; also printed on stderr), funding and clean-up overhead, chain depth, workload means against the shape table, the share of transactions using features phase 1 does not yet realize, and the arrival-rate scale and burstiness.
 
-Options (`txgen plan --help`):
+Options (`tx-mimic plan --help`):
 - `--lag` (default 60s): minimum age of an output before it is reused.
 - `--max-depth` (default 50): longest dependency chain.
 - `--start-hour-utc`: the hour of day for the diurnal term.
@@ -53,7 +53,7 @@ The same seed and inputs give a byte-identical plan.
 Check a plan's fidelity to its inputs (design-history D18). This uses the same inputs as `plan`, adds txflow's built sizes with `--manifest`, and exits with status 1 on fail:
 
 ```bash
-target/release/txgen check \
+target/release/tx-mimic check \
   --shape data/poc/tx_shape.tsv.gz --timing data/poc/timing.yaml \
   --count 10000 --duration 1h --seed 42 --start-hour-utc 15 \
   [--manifest run.manifest.json]
@@ -80,7 +80,7 @@ bash scripts/run-batch.sh batch10k-a            # runs/YYYY-MM-DD-batch10k-a/
 COUNT=300 DURATION=10m ALLOW_FIDELITY_FAIL=1 bash scripts/run-batch.sh smoke
 ```
 
-It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cli`, `jq` and `cargo`: it builds `txgen` with cargo before each run, and the txflow binary if it is missing. The script header documents its settings: `COUNT` (10000), `DURATION` (1h), `LAG` (300s), `SEED`, `MAX_FEES_TADA` (9000), `DRY_RUN=1` (stop before submitting), `SKIP_SWEEP=1` and `TXGEN`. The steps are also separate scripts: [scripts/musashi-context.sh](scripts/musashi-context.sh), [scripts/submit-manifest.sh](scripts/submit-manifest.sh), [scripts/check-inclusion.sh](scripts/check-inclusion.sh) and [scripts/sweep-run.sh](scripts/sweep-run.sh).
+It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cli`, `jq` and `cargo`: it builds `tx-mimic` with cargo before each run, and the txflow binary if it is missing. The script header documents its settings: `COUNT` (10000), `DURATION` (1h), `LAG` (300s), `SEED`, `MAX_FEES_TADA` (9000), `DRY_RUN=1` (stop before submitting), `SKIP_SWEEP=1` and `TX_MIMIC`. The steps are also separate scripts: [scripts/musashi-context.sh](scripts/musashi-context.sh), [scripts/submit-manifest.sh](scripts/submit-manifest.sh), [scripts/check-inclusion.sh](scripts/check-inclusion.sh) and [scripts/sweep-run.sh](scripts/sweep-run.sh).
 
 **Submitter.** By default (`SUBMITTER=txflow`, since 2026-11-24) txflow's own `fund` and `replay` submit over N2C ([design-history.md](design-history.md) D23; upstream since txflow v0.4.0, D27). `SUBMITTER=cli` sends each transaction through `cardano-cli` instead ([scripts/submit-manifest.sh](scripts/submit-manifest.sh), at most 8 calls at once: `NODE_SLOTS`). The txflow submitter keeps 4 long-lived connections plus one observer (`REPLAY_CONNECTIONS`), refuses to start while the node's mempool is over 90% full, and writes `log/events.jsonl` and `log/results.json`, plus `log/submissions.tsv` in the same format as the `cardano-cli` path. `txflow mempool` logs the node's mempool size, and optionally a census of whose transactions are in it, over one connection: for example `$(bash scripts/txflow.sh) mempool --socket musashi.socket --magic 164 --size 1300` for one sample before a run.
 
@@ -92,29 +92,29 @@ It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cl
 
 `bash scripts/onchain-timing.sh runs/RUN` does the same for timing: it follows each workload transaction from its scheduled time to its submission and its block, and summarizes the gaps between blocks ([sql/onchain_inclusion.sql.in](sql/onchain_inclusion.sql.in), [sql/onchain_blocks.sql.in](sql/onchain_blocks.sql.in)).
 
-Outside the agent container, run it inside `nix develop`. Cargo's build directory records absolute paths, so switching between the host and the container rebuilds `txgen` (a few seconds); `CARGO_TARGET_DIR=target-host` keeps the two apart.
+Outside the agent container, run it inside `nix develop`. Cargo's build directory records absolute paths, so switching between the host and the container rebuilds `tx-mimic` (a few seconds); `CARGO_TARGET_DIR=target-host` keeps the two apart.
 
 ### Images and the pod (D25)
 
 Two images, built with Nix on the host ([nix/images.nix](nix/images.nix)):
-- `leios-txgen`: `txgen`, txflow, `cardano-cli`, `run-batch` and its steps, and the proof-of-concept data;
+- `tx-mimic`: `tx-mimic`, txflow, `cardano-cli`, `run-batch` and its steps, and the proof-of-concept data;
 - `musashi-node`: the Leios-prototype `cardano-node` at the pinned weekly release, with Musashi's network files ([nix/musashi/](nix/musashi/)).
 
-[deploy/leios-txgen.yaml](deploy/leios-txgen.yaml) runs both in one pod. They share the node's socket, so no ssh forward is needed. The node's chain database and ledger snapshots live in the named volume `musashi-node-state`, which survives rebuilds and `podman kube down`.
+[deploy/tx-mimic.yaml](deploy/tx-mimic.yaml) runs both in one pod. They share the node's socket, so no ssh forward is needed. The node's chain database and ledger snapshots live in the named volume `musashi-node-state`, which survives rebuilds and `podman kube down`.
 
 ```bash
 $(nix build --print-out-paths .#image-musashi-node) | podman load
-$(nix build --print-out-paths .#image-leios-txgen) | podman load
+$(nix build --print-out-paths .#image-tx-mimic) | podman load
 bash deploy/create-secret.sh keys                      # the funding wallet as a Podman secret
-bash deploy/play.sh ~/leios-txgen-work                 # /work: run output and custom tables
-podman logs -f leios-txgen-node                        # wait for the node to sync
-podman exec leios-txgen-txgen cardano-cli dijkstra query tip --testnet-magic 164
-podman exec -it -e COUNT=28400 -e MAX_FEES_TADA=9500 -e WAIT_FOR_QUIET=1 leios-txgen-txgen run-batch x25
+bash deploy/play.sh ~/tx-mimic-work                 # /work: run output and custom tables
+podman logs -f tx-mimic-node                        # wait for the node to sync
+podman exec tx-mimic-toolbox cardano-cli dijkstra query tip --testnet-magic 164
+podman exec -it -e COUNT=28400 -e MAX_FEES_TADA=9500 -e WAIT_FOR_QUIET=1 tx-mimic-toolbox run-batch x25
 ```
 
 In the image, `run-batch`, `run-report`, `sweep-run`, `check-inclusion` and the optional db-sync comparisons `onchain-timing` and `onchain-shape` are commands; settings are the environment variables documented in [scripts/run-batch.sh](scripts/run-batch.sh), set in the kube file or per run with `podman exec -e`. A custom shape table or timing spec goes in the work directory (`-e SHAPE=/work/table.tsv.gz`).
 
-The node follows the latest weekly Musashi release: `bash scripts/bump-musashi-node.sh` moves the pin and refreshes the network files, then rebuild the images. `bash scripts/check-packaging.sh` runs the checks that need no Nix build; `nix flake check` on the host runs the same lint (without kubeconform and the txflow pin checks) and builds everything, txgen's tests included.
+The node follows the latest weekly Musashi release: `bash scripts/bump-musashi-node.sh` moves the pin and refreshes the network files, then rebuild the images. `bash scripts/check-packaging.sh` runs the checks that need no Nix build; `nix flake check` on the host runs the same lint (without kubeconform and the txflow pin checks) and builds everything, tx-mimic's tests included.
 
 ## Inputs
 

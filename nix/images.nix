@@ -2,12 +2,12 @@
 # dockerTools.streamLayeredImage (no image tarball in the Nix store). Load one
 # with:
 #
-#   $(nix build --print-out-paths .#image-leios-txgen) | podman load
+#   $(nix build --print-out-paths .#image-tx-mimic) | podman load
 #   $(nix build --print-out-paths .#image-musashi-node) | podman load
 #
 # Both are self-contained: unlike claude-env, PATH comes from the image, not
 # from a host /nix/store mount. They are stateless: keys, the node's database,
-# the socket and run output are volumes (deploy/leios-txgen.yaml).
+# the socket and run output are volumes (deploy/tx-mimic.yaml).
 {
   dockerTools,
   buildEnv,
@@ -26,9 +26,9 @@
   cacert,
   cardano-node-leios,
   cardano-cli,
-  txgen,
+  tx-mimic,
   txflow,
-  leios-txgen-scripts,
+  tx-mimic-scripts,
   revision,
 }:
 let
@@ -104,15 +104,15 @@ let
   };
 in
 {
-  leios-txgen = dockerTools.streamLayeredImage {
-    name = "leios-txgen";
+  tx-mimic = dockerTools.streamLayeredImage {
+    name = "tx-mimic";
     tag = "latest";
     contents = [
       (buildEnv {
-        name = "leios-txgen-env";
+        name = "tx-mimic-env";
         paths = baseTools ++ [
-          leios-txgen-scripts
-          txgen
+          tx-mimic-scripts
+          tx-mimic
           txflow
           cardano-cli
         ];
@@ -128,11 +128,11 @@ in
       WorkingDir = "/work";
       Env = baseEnv ++ [
         "HOME=/root"
-        "LEIOS_TXGEN_WORK=/work"
+        "TX_MIMIC_WORK=/work"
         "KEYS_DIR=/keys"
         "CARDANO_NODE_SOCKET_PATH=/ipc/node.socket"
       ];
-      # A toolbox: work happens through `podman exec` (run-batch, txgen, txflow).
+      # A toolbox: work happens through `podman exec` (run-batch, tx-mimic, txflow).
       # As PID 1, a bare `sleep infinity` ignores SIGTERM, so every
       # `kube play --replace` or `kube down` waited 10 s for SIGKILL; bash
       # exits on TERM.
@@ -147,12 +147,12 @@ in
         "/ipc" = { };
       };
       Labels = labels {
-        "org.opencontainers.image.title" = "leios-txgen";
+        "org.opencontainers.image.title" = "tx-mimic";
         "org.opencontainers.image.description" =
-          "Mainnet-shaped Cardano workloads for Leios testnets: txgen, txflow, cardano-cli and run-batch";
-        "org.opencontainers.image.version" = txgen.version;
-        "io.leios-txgen.txflow" = txflow.version;
-        "io.leios-txgen.musashi-release" = cardano-node-leios.version;
+          "Mainnet-shaped Cardano workloads for Leios testnets: tx-mimic, txflow, cardano-cli and run-batch";
+        "org.opencontainers.image.version" = tx-mimic.version;
+        "io.tx-mimic.txflow" = txflow.version;
+        "io.tx-mimic.musashi-release" = cardano-node-leios.version;
       };
     };
   };
@@ -195,7 +195,7 @@ in
         "org.opencontainers.image.description" =
           "Leios-prototype cardano-node for the Musashi testnet, with Musashi's network files";
         "org.opencontainers.image.version" = cardano-node-leios.version;
-        "io.leios-txgen.node-rev" = cardano-node-leios.rev;
+        "io.tx-mimic.node-rev" = cardano-node-leios.rev;
       };
     };
   };
