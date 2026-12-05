@@ -38,7 +38,8 @@
 #                  most 8 connections to the node.
 #   REPLAY_CONNECTIONS [4]  submitting connections for SUBMITTER=txflow (1-7)
 #   SKIP_SWEEP=1   leave the funds at the run address
-#   DRY_RUN=1      stop after step 4: nothing is submitted
+#   DRY_RUN=1      stop after step 4: nothing is submitted; gates, the era guard
+#                  and a failed fidelity check are reported, not fatal
 #   Quiet-network gate (step 0, before anything is planned; design-history.md D26):
 #   QUIET_WINDOWS ['']  other load's quiet periods, PERIOD@START-END in UTC (see
 #                  scripts/quiet_window.py); John's 4-hourly load on Musashi is
@@ -305,8 +306,12 @@ say "materialise"
 # 4. Fidelity of the built transactions, and the fee guard.
 say "fidelity check against the manifest"
 if ! "$TX_MIMIC" check "${INPUTS[@]}" --manifest "$RUN_DIR/manifest.json" --report "$RUN_DIR/fidelity.yaml"; then
-  [[ "${ALLOW_FIDELITY_FAIL:-0}" == 1 ]] || { echo "fidelity fails (see $RUN_DIR/fidelity.yaml); ALLOW_FIDELITY_FAIL=1 submits anyway" >&2; exit 1; }
-  say "fidelity fails; continuing anyway (ALLOW_FIDELITY_FAIL=1)"
+  if [[ "${DRY_RUN:-0}" == 1 ]]; then
+    say "dry run, fidelity fails (see $RUN_DIR/fidelity.yaml); a real run would need ALLOW_FIDELITY_FAIL=1"
+  else
+    [[ "${ALLOW_FIDELITY_FAIL:-0}" == 1 ]] || { echo "fidelity fails (see $RUN_DIR/fidelity.yaml); ALLOW_FIDELITY_FAIL=1 submits anyway" >&2; exit 1; }
+    say "fidelity fails; continuing anyway (ALLOW_FIDELITY_FAIL=1)"
+  fi
 fi
 FEES="$(jq '[.txs[].fee] | add' "$RUN_DIR/manifest.json")"
 N_TXS="$(jq '.txs | length' "$RUN_DIR/manifest.json")"
