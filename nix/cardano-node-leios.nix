@@ -28,18 +28,18 @@
   fetchurl,
 }:
 let
-  version = "rc-2026w49";
+  version = "rc-2026w49a";
 
   # The intersectmbo/cardano-node commit (branch leios-prototype) this release
   # was built from, per the release tag's flake.lock (set by the bump script); the
   # install check confirms the binaries report it.
-  rev = "2d43d1c55d653dcdea665f638d24bc5a5349391a";
+  rev = "e03416909feecf583004640c7b914b40f780f95c";
 
   # Upstream's published asset digests (they match its .sha256 files), as SRI.
-  # x86_64-linux hex: 4848c5a900ab9fad426d3530c44914a99aeaa2cf217f0cb00d5c59cf22296186
+  # x86_64-linux hex: 10ecd2cd8a862b4a7a3540fec13d4ba50d0cdf0736372353a4df05255576907c
   srcs = {
-    x86_64-linux = "sha256-SEjFqQCrn61CbTUwxEkUqZrqos8hfwywDVxZzyIpYYY=";
-    aarch64-linux = "sha256-ATwWMPpbOmBp5nA7QUrJwyYbidWADnj4CZqtTRQYHzE=";
+    x86_64-linux = "sha256-EOzSzYqGK0p6NUD+wT1LpQ0M3wc2NyNTpN8FJVV2kHw=";
+    aarch64-linux = "sha256-kzSDJ9ZRzbgraXzVQUWTg0/FkxOKJY4tU3ks9imlDXY=";
   };
 
   inherit (stdenvNoCC.hostPlatform) system;

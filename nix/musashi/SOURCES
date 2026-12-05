@@ -1,5 +1,5 @@
 # Musashi network files, copied from https://book.play.dev.cardano.org/environments-pre/leios
-# by scripts/bump-musashi-node.sh on 2026-12-04T22:20Z with node release rc-2026w49.
+# by scripts/bump-musashi-node.sh on 2026-12-05T12:53Z with node release rc-2026w49a.
 # MinNodeVersion then: 11.3.0.164-rc-2026w49
 5e5b1f0776c6d84bcd15bc7df4f9368884b7c433296657e54722175ce71f1318  alonzo-genesis.json
 7d9302dcb8b61e620d4f325bc317c112dacc920d122d2b22da0b74bbe545db2d  byron-genesis.json

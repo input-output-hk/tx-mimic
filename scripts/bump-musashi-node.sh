@@ -7,7 +7,7 @@
 # musashi-node image.
 #
 # Usage (from the repository root; needs gh, curl, jq, python3):
-#   bash scripts/bump-musashi-node.sh            # the newest rc-YYYYwNN release
+#   bash scripts/bump-musashi-node.sh            # the newest rc-YYYYwNN or hotfix rc-YYYYwNNa release
 #   bash scripts/bump-musashi-node.sh rc-2026w47 # a given tag
 #   FORCE=1 bash scripts/bump-musashi-node.sh rc-2026w48  # despite a CAUTION
 #
@@ -35,13 +35,13 @@ done
 TAG="${1:-}"
 if [[ -z "$TAG" ]]; then
   TAG="$(gh release list --repo "$REPO" --limit 50 --json tagName,isDraft \
-    --jq '[.[] | select(.isDraft | not) | .tagName | select(test("^rc-[0-9]{4}w[0-9]{2}$"))] | sort | last')"
+    --jq '[.[] | select(.isDraft | not) | .tagName | select(test("^rc-[0-9]{4}w[0-9]{2}[a-z]?$"))] | sort | last')"
 fi
-[[ "$TAG" =~ ^rc-[0-9]{4}w[0-9]{2}$ ]] || { echo "not a release tag of the form rc-YYYYwNN: $TAG" >&2; exit 1; }
+[[ "$TAG" =~ ^rc-[0-9]{4}w[0-9]{2}[a-z]?$ ]] || { echo "not a release tag of the form rc-YYYYwNN or rc-YYYYwNNx (a hotfix): $TAG" >&2; exit 1; }
 
 # The network's floor, e.g. "11.2.0.164-rc-2026w44"; weeks compare as text.
 MIN="$(curl -fsS "$BOOK/config.json" | jq -r '.MinNodeVersion // empty')"
-MIN_TAG="$(grep -oE 'rc-[0-9]{4}w[0-9]{2}' <<< "$MIN" || true)"
+MIN_TAG="$(grep -oE 'rc-[0-9]{4}w[0-9]{2}[a-z]?' <<< "$MIN" || true)"
 if [[ -n "$MIN_TAG" && "$TAG" < "$MIN_TAG" ]]; then
   echo "$TAG is below Musashi's MinNodeVersion $MIN; refusing" >&2
   exit 1
@@ -77,7 +77,7 @@ import re, sys
 path, tag, rev, x86_hex, x86, arm = sys.argv[1:]
 s = open(path).read()
 subs = [
-    (r'version = "rc-[0-9]{4}w[0-9]{2}";', f'version = "{tag}";'),
+    (r'version = "rc-[0-9]{4}w[0-9]{2}[a-z]?";', f'version = "{tag}";'),
     (r'rev = "[0-9a-f]{40}";', f'rev = "{rev}";'),
     (r'# x86_64-linux hex: [0-9a-f]{64}', f'# x86_64-linux hex: {x86_hex}'),
     (r'x86_64-linux = "sha256-[A-Za-z0-9+/=]+";', f'x86_64-linux = "{x86}";'),
