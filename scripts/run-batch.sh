@@ -348,7 +348,11 @@ fi
   echo "run:        $RUN_DIR  (experiment $EXPERIMENT)"
   echo "plan:       tx-mimic plan ${INPUTS[*]}"
   echo "manifest:   $N_TXS transactions; $(jq -r '[.txs[] | .kind] | group_by(.) | map("\(.[0]) \(length)") | join(", ")' "$RUN_DIR/manifest.json")"
-  echo "fidelity:   $(grep -m1 -E '^ *verdict:' "$RUN_DIR/fidelity.yaml" | sed 's/^ *//') (details in fidelity.yaml)"
+  if [[ -f "$RUN_DIR/fidelity.yaml" ]]; then
+    echo "fidelity:   $(grep -m1 -E '^ *verdict:' "$RUN_DIR/fidelity.yaml" | sed 's/^ *//') (details in fidelity.yaml)"
+  else
+    echo "fidelity:   no report (tx-mimic check stopped with an error; see the batch log)"
+  fi
   echo "fees:       $(awk -v f="$FEES" 'BEGIN { printf "%.6f", f / 1e6 }') tADA (manifest)"
   awk -F'\t' 'NR > 1 { n++; r[$7 ~ /^ok/ ? "accepted" : "rejected"]++; if ($6 > 1) re++ }
               NR > 1 && $1 ~ /^t/ { d[++w] = $4 - $3 }
