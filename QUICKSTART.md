@@ -84,7 +84,7 @@ Two images run together in one Podman pod: the Musashi node, with its chain data
    podman logs -f tx-mimic-node        # Ctrl-C to stop following
    podman exec tx-mimic-toolbox cardano-cli query tip --testnet-magic 164
    ```
-4. Run. The pod refuses to start while the node's mempool is more than 25% full; when the schedule of other regular load on Musashi is known, `QUIET_WINDOWS` makes it refuse a run that would overlap that load too, and `WAIT_FOR_QUIET=1` makes it wait for the next quiet window instead ([README.md](README.md), Quiet windows):
+4. Run. The pod refuses to start while the node's mempool is more than 25% full; `QUIET_WINDOWS` (John's regular load on Musashi, `4h@02:05-04:00`) makes it refuse a run that would overlap that load too, and `WAIT_FOR_QUIET=1` makes it wait for the next quiet window instead ([README.md](README.md), Quiet windows):
    ```bash
    podman exec -it -e DRY_RUN=1 tx-mimic-toolbox run-batch first-dryrun
    podman exec -it -e WAIT_FOR_QUIET=1 tx-mimic-toolbox run-batch first

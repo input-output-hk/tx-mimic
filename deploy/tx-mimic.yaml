@@ -73,18 +73,17 @@ spec:
           value: 300s
         - name: MAX_FEES_TADA
           value: "9000"
-        # Quiet-network gate and census (D26). Before the 2026-12-04 respin,
-        # John's 1,300-byte load ran 2 h from every UTC hour divisible by 4
-        # (QUIET_WINDOWS=4h@02:05-04:00, CENSUS_SIZES=1300). The respun network's
-        # regular load is not known yet, so no window is set and only the
-        # mempool gate applies; set both again once it is. WAIT_FOR_QUIET=1
-        # waits for the next window instead of refusing.
+        # Quiet-network gate and census (D26). John's 1,300-byte load runs about
+        # 2 h from every UTC hour divisible by 4, as before the 2026-12-04 respin
+        # (seen again on 2026-12-05: 16:07-18:05Z and from 20:00Z), so the quiet
+        # part is 02:05-04:00 of each 4-hour cycle. WAIT_FOR_QUIET=1 waits for
+        # the next window instead of refusing.
         - name: QUIET_WINDOWS
-          value: ""
+          value: 4h@02:05-04:00
         - name: MEMPOOL_MAX_PCT
           value: "25"
         - name: CENSUS_SIZES
-          value: ""
+          value: "1300"
       volumeMounts:
         - name: work
           mountPath: /work

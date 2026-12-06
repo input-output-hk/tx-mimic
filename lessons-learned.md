@@ -4,6 +4,12 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ---
 
+## 2026-12-05
+
+### The mempool census cannot see competing load once our own transactions fill the mempool
+
+🤖 Run `x6-praos` reported "others' transactions up to 0% of capacity (census)", yet the chain (kleioscan's block and transaction lists) shows another party's 13,625-byte transactions filling about a quarter of block space during the run. The census samples our own node's mempool; once our transactions fill it, others' cannot enter it, so they never appear there. They still compete for space in the block producers' mempools. A census figure of 0% from others therefore means "none seen locally", not "none on the network", whenever our share is near 100%. Check the chain for competing load (a db-sync or kleioscan query over the run's slots) before attributing a backlog to our own rate.
+
 ## 2026-12-02
 
 ### Read a weekly release's notes before pinning it: a release can be withdrawn in place
