@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Print the path of a txflow binary at the release pinned in nix/txflow.json,
+# Print the path of a txflow binary at the commit pinned in nix/txflow.json,
 # building it first if needed (design-history.md D27). For a checkout: the
 # packaged commands set TXFLOW to the Nix-built txflow instead.
 #

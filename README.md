@@ -46,7 +46,7 @@ Validate a plan against txflow offline (`txflow check`, then `materialise` again
 bash scripts/txflow-offline-check.sh run.yaml   # builds txflow first if needed (scripts/txflow.sh)
 ```
 
-txflow is built at the release pinned in [nix/txflow.json](nix/txflow.json) (v0.4.0, which includes the N2C `fund`, `replay` and `mempool` commands we contributed; D27): by Nix for the packages and images, and by `bash scripts/txflow.sh` in a checkout, which fetches that commit into `target/txflow/` and builds it with cargo once.
+txflow is built at the commit pinned in [nix/txflow.json](nix/txflow.json) (a release, or a commit on txflow's main after one: now `0.4.0-unstable-2026-12-07`, v0.4.0 with the N2C `fund`, `replay` and `mempool` commands we contributed (D27) plus the `refInputsCostPerMultiAssetByte` name from txflow#28): by Nix for the packages and images, and by `bash scripts/txflow.sh` in a checkout, which fetches that commit into `target/txflow/` and builds it with cargo once.
 
 The same seed and inputs give a byte-identical plan.
 

@@ -118,7 +118,7 @@
               cp ${cardano-node-leios}/bin/cardano-cli $out/bin/
             '';
 
-        # txflow at the release pinned in nix/txflow.json (D27).
+        # txflow at the commit pinned in nix/txflow.json (D27).
         txflow = pkgs.callPackage ./nix/txflow.nix { };
         tx-mimic = pkgs.callPackage ./nix/tx-mimic.nix { };
         tx-mimic-scripts = pkgs.callPackage ./nix/tx-mimic-scripts.nix {

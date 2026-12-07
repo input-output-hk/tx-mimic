@@ -1,7 +1,8 @@
-# txflow (input-output-hk/txflow) at the release pinned in nix/txflow.json,
-# unpatched: our N2C submitter (fund, replay) and mempool command landed
-# upstream in v0.4.0 (design-history.md D27). The checkout scripts build the
-# same commit with cargo (scripts/txflow.sh).
+# txflow (input-output-hk/txflow) at the commit pinned in nix/txflow.json (a
+# release, or a later commit on main), unpatched: our N2C submitter (fund,
+# replay) and mempool command landed upstream in v0.4.0 (design-history.md
+# D27). The checkout scripts build the same commit with cargo
+# (scripts/txflow.sh).
 {
   lib,
   rustPlatform,

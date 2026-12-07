@@ -7,7 +7,9 @@
 #
 # Checks that:
 # - nix/txflow.json's rev is the commit of txflow's release tag v<version>
-#   (asks GitHub: git ls-remote);
+#   (asks GitHub: git ls-remote), or, for a version <release>-unstable-<date>,
+#   a commit on txflow's main that contains tag v<release> (asks GitHub's
+#   compare API);
 # - nix/musashi/ matches its SOURCES checksums;
 # - the Nix files pass statix, deadnix and nixfmt;
 # - the shell scripts pass shellcheck, the Python scripts parse, and the kube
@@ -30,8 +32,17 @@ check() {
 
 tf_version="$(jq -r .version nix/txflow.json)"
 tf_rev="$(jq -r .rev nix/txflow.json)"
-tf_tag="$(git ls-remote --tags https://github.com/input-output-hk/txflow.git "refs/tags/v$tf_version^{}" | cut -f1)"
-check "nix/txflow.json rev (${tf_rev:0:12}) is txflow's tag v$tf_version (${tf_tag:0:12})" test -n "$tf_tag" -a "$tf_tag" == "$tf_rev"
+if [[ "$tf_version" =~ ^([0-9.]+)-unstable-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+  # An unreleased commit: on main, and at or after its base release.
+  tf_api=https://api.github.com/repos/input-output-hk/txflow/compare
+  tf_on_main="$(curl -fsS "$tf_api/$tf_rev...main" | jq -r .status)"
+  tf_after="$(curl -fsS "$tf_api/v${BASH_REMATCH[1]}...$tf_rev" | jq -r .status)"
+  check "nix/txflow.json rev (${tf_rev:0:12}) is on txflow's main ($tf_on_main) and contains v${BASH_REMATCH[1]} ($tf_after)" \
+    test "$tf_on_main" == identical -o "$tf_on_main" == behind -a \( "$tf_after" == ahead -o "$tf_after" == identical \)
+else
+  tf_tag="$(git ls-remote --tags https://github.com/input-output-hk/txflow.git "refs/tags/v$tf_version^{}" | cut -f1)"
+  check "nix/txflow.json rev (${tf_rev:0:12}) is txflow's tag v$tf_version (${tf_tag:0:12})" test -n "$tf_tag" -a "$tf_tag" == "$tf_rev"
+fi
 check "nix/musashi matches its SOURCES checksums" bash -c 'cd nix/musashi && grep -v "^#" SOURCES | sha256sum --check --quiet'
 
 nix_files=(flake.nix nix/*.nix)
