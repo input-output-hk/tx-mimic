@@ -47,3 +47,6 @@ musashi.socket
 # Rust build output (cargo, design-history.md D24).
 /target/
 /target-host/
+
+# Obsidian vault settings (a per-user editor for the Markdown notes).
+.obsidian/

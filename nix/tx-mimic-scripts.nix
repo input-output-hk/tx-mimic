@@ -1,14 +1,14 @@
 # The batch workflow as installed commands (design-history.md D25):
 # share/tx-mimic holds scripts/, sql/, the two on-chain comparisons from
-# analysis/, data/ (the proof-of-concept inputs and Musashi's protocol
-# parameters) and Musashi's Shelley genesis (its systemStart, for slot times in
-# the run report; D26), laid out as in the repository, so the scripts find them
-# relative to themselves. bin/ holds wrappers (run-batch, run-report,
-# sweep-run, check-inclusion, and the optional db-sync comparisons
-# onchain-timing and onchain-shape) that pin every tool the
-# scripts call on PATH and set the packaged tx-mimic and txflow. The working
-# directory (runs/, keys/) is TX_MIMIC_WORK, by default the current
-# directory.
+# analysis/, data/ (the proof-of-concept inputs, their Plutus-weighted
+# variants (D29) and Musashi's protocol parameters) and Musashi's Shelley
+# genesis (its systemStart, for slot times in the run report; D26), laid out
+# as in the repository, so the scripts find them relative to themselves.
+# bin/ holds wrappers (run-batch, run-report, sweep-run, check-inclusion, and
+# the optional db-sync comparisons onchain-timing and onchain-shape) that pin
+# every tool the scripts call on PATH and set the packaged tx-mimic and
+# txflow. The working directory (runs/, keys/) is TX_MIMIC_WORK, by default
+# the current directory.
 {
   lib,
   runCommand,
@@ -34,6 +34,8 @@ let
     cp -r ${../scripts} $d/scripts
     cp -r ${../sql} $d/sql
     cp -r ${../data/poc} $d/data/poc
+    cp -r ${../data/plutus-linear} $d/data/plutus-linear
+    cp -r ${../data/plutus-squared} $d/data/plutus-squared
     cp ${../data/musashi-pparams.json} $d/data/musashi-pparams.json
     cp ${../nix/musashi/shelley-genesis.json} $d/nix/musashi/shelley-genesis.json
     cp ${../analysis/compare_onchain_timing.py} ${../analysis/compare_onchain_shape.py} $d/analysis/

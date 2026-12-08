@@ -10,6 +10,7 @@
 #   (asks GitHub: git ls-remote), or, for a version <release>-unstable-<date>,
 #   a commit on txflow's main that contains tag v<release> (asks GitHub's
 #   compare API);
+# - data/plutus-*/ are what scripts/reweight_shape.py makes of data/poc/;
 # - nix/musashi/ matches its SOURCES checksums;
 # - the Nix files pass statix, deadnix and nixfmt;
 # - the shell scripts pass shellcheck, the Python scripts parse, and the kube
@@ -43,6 +44,8 @@ else
   tf_tag="$(git ls-remote --tags https://github.com/input-output-hk/txflow.git "refs/tags/v$tf_version^{}" | cut -f1)"
   check "nix/txflow.json rev (${tf_rev:0:12}) is txflow's tag v$tf_version (${tf_tag:0:12})" test -n "$tf_tag" -a "$tf_tag" == "$tf_rev"
 fi
+# shellcheck disable=SC2016  # expanded by the inner bash
+check "data/plutus-* are scripts/reweight_shape.py of data/poc" bash -c 't=$(mktemp -d) && for m in plutus-linear plutus-squared; do python3 -I scripts/reweight_shape.py "$m" data/poc data/musashi-pparams.json "$t/$m" > /dev/null && for f in tx_shape.tsv.gz tx_shape.provenance.yaml timing.yaml; do cmp -s "$t/$m/$f" "data/$m/$f" || exit 1; done; done; rm -rf "$t"'
 check "nix/musashi matches its SOURCES checksums" bash -c 'cd nix/musashi && grep -v "^#" SOURCES | sha256sum --check --quiet'
 
 nix_files=(flake.nix nix/*.nix)

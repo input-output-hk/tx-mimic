@@ -23,7 +23,11 @@
 #                  it must cover the wallet query (about 2 min), plan and materialise
 #   MAX_FEES_TADA [9000]  abort before submitting if the manifest's fees reach this
 #                  (AGENTS.md: runs under 10,000 tADA unrecovered need no extra approval)
-#   SHAPE [data/poc/tx_shape.tsv.gz]  TIMING [data/poc/timing.yaml]  (in the install root)
+#   WORKLOAD [mainnet]  the packaged workload (D29): `mainnet` (data/poc/), or
+#                  `plutus-linear` or `plutus-squared` (data/plutus-*/: the same
+#                  mainnet rows, reweighted toward heavy Plutus execution)
+#   SHAPE [data/<workload>/tx_shape.tsv.gz]  TIMING [data/<workload>/timing.yaml]
+#                  (in the install root); set both to use your own tables
 #   TXFLOW [built by scripts/txflow.sh]  in a checkout, txflow at the release
 #                  pinned in nix/txflow.json (D27); the package sets it
 #   TX_MIMIC [$CARGO_TARGET_DIR or target, /release/tx-mimic]  tx-mimic (Rust; D24); in a
@@ -111,8 +115,14 @@ LAG="${LAG:-300s}"
 SEED="${SEED:-$(date +%s)}"
 START_DELAY_SLOTS="${START_DELAY_SLOTS:-300}"
 MAX_FEES_TADA="${MAX_FEES_TADA:-9000}"
-SHAPE="${SHAPE:-$(installed data/poc/tx_shape.tsv.gz)}"
-TIMING="${TIMING:-$(installed data/poc/timing.yaml)}"
+WORKLOAD="${WORKLOAD:-mainnet}"
+case "$WORKLOAD" in
+  mainnet) workload_dir=data/poc ;;
+  plutus-linear | plutus-squared) workload_dir="data/$WORKLOAD" ;;
+  *) echo "WORKLOAD is mainnet, plutus-linear or plutus-squared" >&2; exit 2 ;;
+esac
+SHAPE="${SHAPE:-$(installed "$workload_dir/tx_shape.tsv.gz")}"
+TIMING="${TIMING:-$(installed "$workload_dir/timing.yaml")}"
 export KEYS_DIR="${KEYS_DIR:-$WORK/keys}"
 TXFLOW="${TXFLOW:-}"
 SETTLE_TRIES="${SETTLE_TRIES:-6}"

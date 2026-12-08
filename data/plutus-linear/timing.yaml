@@ -1,0 +1,189 @@
+# leios-txgen timing spec (timing schema version 1; design-history.md D10).
+#
+# Arrivals are Poisson with rate
+#   rate(t) = mean_rate × diurnal(t) × Π layers
+#   diurnal(t) = 1 + amplitude × cos(2π (hour_utc − peak_hour_utc) / 24)
+# Each layer is a multiplier that wanders (log-scale Ornstein–Uhlenbeck) by about
+# ×/÷factor over about timescale_s seconds. factor 1 disables a layer; deleting
+# all layers and setting amplitude 0 gives a plain Poisson process.
+# Scale load with mean_rate; the burst pattern is unchanged.
+#
+# Values below were fitted from cardano-db-sync by scripts/extract-timing.sh;
+# they may be edited by hand (record the change in the provenance note).
+timing_schema_version: 1
+mean_rate: 0.3153        # transactions per second
+diurnal:
+  amplitude: 0.183
+  peak_hour_utc: 17.5
+layers:
+  - { timescale_s: 3600,   factor: 1.51 }    # about 1 hour
+  - { timescale_s: 14400,  factor: 1.41 }    # about 4 hours
+  - { timescale_s: 172800, factor: 1.34 }    # about 2 days
+  - { timescale_s: 864000, factor: 1.23 }    # about 10 days
+episodes: []
+# Opt-in stress scenario observed on mainnet epoch 660 (excluded from the fit):
+#   - { multiplier: 13.1, duration_s: 432000, per_year: 1 }
+provenance:
+  note: "fitted from db-sync; not hand-edited"
+  generated_by: scripts/extract-timing.sh
+  source:
+    network: mainnet
+    dbsync_label: "leios-txgen"
+    dbsync_schema_version: "15.47.6"
+  window:
+    epoch_first: 596
+    epoch_last: 668
+    n_epochs: 73
+    excluded_epochs: [660]
+    bins_5min: 103680
+    transactions: 9807345
+  fit:
+    sigma_calibration: 1.7
+    layer_sigma_raw: { 3600: 0.2428, 14400: 0.2034, 172800: 0.1711, 864000: 0.1205 }
+  extraction:
+    started_utc: "2026-11-23T17:23:00Z"
+    finished_utc: "2026-11-23T17:23:01Z"
+    finished_local: "2026-11-23 10:23:01 America/Denver"
+  sql: |
+    -- timing — parameters of the layered arrival-rate model for leios-txgen (timing schema version 1)
+    --
+    -- Model (design-history.md D10): arrivals are Poisson with rate
+    --   rate(t) = mean_rate × diurnal(t) × Π_k exp(OU_k(t))
+    --   diurnal(t) = 1 + amplitude × cos(2π (hour_utc(t) − peak_hour_utc) / 24)
+    -- where each OU_k is an Ornstein–Uhlenbeck process in log-rate with timescale
+    -- τ_k and standard deviation σ_k. A layer is reported as its typical factor
+    -- exp(σ_k): "the rate wanders by about ×/÷factor over about τ_k".
+    --
+    -- Template placeholders, substituted by scripts/extract-timing.sh; the rendered
+    -- SQL is embedded verbatim in the YAML output (D3):
+    --   596     first epoch of the window (inclusive)
+    --   668      last epoch of the window (inclusive)
+    --   660  comma-separated epochs left out of the fit, or NULL for none
+    --
+    -- Method:
+    --   1. Transaction counts per 5-minute bin over the window, from block.tx_count
+    --      (inclusion time, not mempool arrival). Bins with no blocks count as 0.
+    --      Excluded epochs are dropped; the remaining bins are concatenated in time
+    --      order (each exclusion leaves one seam).
+    --   2. mean_rate = total transactions / total seconds of the included bins.
+    --   3. Diurnal: first 24-hour harmonic of count/mean, by projection on cos and sin
+    --      of the bin-midpoint UTC hour.
+    --   4. y = ln(count / diurnal + 1); band k = centered moving average of y over
+    --      lo_k bins minus over hi_k bins (computed from cumulative sums; windows are
+    --      truncated at the ends of the series); σ_k = population standard deviation
+    --      of band k.
+    --   5. σ_k is multiplied by sigma_calibration = 1.7. The band-pass estimate
+    --      understates each layer's effect on burstiness; 1.7 was chosen by
+    --      simulation so that the generated Fano factors match mainnet within about
+    --      15% from 5 minutes to 1 week (journal/2026-11.md, 2026-11-23).
+    --      ❓🤖 SCRUTINY: single-run, LLM-assisted calibration.
+    --   6. For each excluded epoch, its mean rate ÷ mean_rate, reported as a
+    --      candidate opt-in episode multiplier.
+    --
+    -- Mainnet constants: Shelley began at slot 4,492,800 (epoch 208) at Unix time
+    -- 1,596,059,091; slots are 1 s; epochs are 432,000 slots.
+    
+    SET statement_timeout = '6h';
+    
+    COPY (
+    WITH
+    const AS (
+      SELECT 4492800::bigint     AS shelley_slot,
+             208::bigint         AS shelley_epoch,
+             1596059091::bigint  AS shelley_unix,
+             432000::bigint      AS epoch_slots,
+             300::bigint         AS bin_s,
+             1.7::float8         AS sigma_calibration
+    ),
+    win AS (
+      SELECT shelley_slot + (596 - shelley_epoch) * epoch_slots     AS slot_lo,
+             shelley_slot + (668 + 1 - shelley_epoch) * epoch_slots AS slot_hi
+      FROM const
+    ),
+    counts AS (
+      SELECT (b.slot_no - win.slot_lo) / const.bin_s AS bin, sum(b.tx_count)::float8 AS n
+      FROM block b, win, const
+      WHERE b.slot_no >= win.slot_lo AND b.slot_no < win.slot_hi
+      GROUP BY 1
+    ),
+    bins AS MATERIALIZED (
+      SELECT g AS bin,
+             const.shelley_epoch + (win.slot_lo + g * const.bin_s - const.shelley_slot) / const.epoch_slots AS epoch_no,
+             (((win.slot_lo + g * const.bin_s + const.bin_s / 2 - const.shelley_slot + const.shelley_unix) % 86400) / 3600.0) AS hour_utc,
+             coalesce(c.n, 0) AS n
+      FROM win, const,
+           generate_series(0::bigint, (win.slot_hi - win.slot_lo) / const.bin_s - 1) AS g
+      LEFT JOIN counts c ON c.bin = g
+    ),
+    incl AS MATERIALIZED (
+      SELECT row_number() OVER (ORDER BY bin) AS rn, bin, epoch_no, hour_utc, n
+      FROM bins
+      WHERE NOT coalesce(epoch_no = ANY (ARRAY[660]::bigint[]), false)
+    ),
+    totals AS (
+      SELECT count(*) AS n_bins, sum(n) AS n_tx, avg(n) AS mean_n,
+             sum(n) / (count(*) * (SELECT bin_s FROM const)) AS mean_rate
+      FROM incl
+    ),
+    harm AS (
+      SELECT 2 * avg(i.n / t.mean_n * cos(2 * pi() * i.hour_utc / 24)) AS a,
+             2 * avg(i.n / t.mean_n * sin(2 * pi() * i.hour_utc / 24)) AS b
+      FROM incl i, totals t
+    ),
+    diurnal AS (
+      SELECT sqrt(a * a + b * b) AS amplitude,
+             mod((atan2(b, a) * 24 / (2 * pi()))::numeric + 24, 24)::float8 AS peak_hour_utc
+      FROM harm
+    ),
+    logr AS (
+      SELECT i.rn,
+             ln(i.n / (1 + d.amplitude * cos(2 * pi() * (i.hour_utc - d.peak_hour_utc) / 24)) + 1) AS y
+      FROM incl i, diurnal d
+    ),
+    cum AS (
+      SELECT rn, y, sum(y) OVER (ORDER BY rn ROWS UNBOUNDED PRECEDING) AS cs,
+             sum(y) OVER () AS tot, count(*) OVER () AS nn
+      FROM logr
+    ),
+    -- Centered moving averages over w bins: rows rn - w/2 .. rn + (w-1)/2, truncated at the ends.
+    ma AS (
+      SELECT rn, y,
+             (lead(cs, 5,    tot) OVER w - lag(cs, 7,    0) OVER w) / (least(rn + 5,    nn) - greatest(rn - 6,    1) + 1) AS ma12,
+             (lead(cs, 143,  tot) OVER w - lag(cs, 145,  0) OVER w) / (least(rn + 143,  nn) - greatest(rn - 144,  1) + 1) AS ma288,
+             (lead(cs, 1007, tot) OVER w - lag(cs, 1009, 0) OVER w) / (least(rn + 1007, nn) - greatest(rn - 1008, 1) + 1) AS ma2016,
+             (lead(cs, 4319, tot) OVER w - lag(cs, 4321, 0) OVER w) / (least(rn + 4319, nn) - greatest(rn - 4320, 1) + 1) AS ma8640
+      FROM cum
+      WINDOW w AS (ORDER BY rn)
+    ),
+    layers AS (
+      SELECT stddev_pop(y      - ma12)   AS s1,   -- 5 min .. 1 h   -> timescale 1 h
+             stddev_pop(ma12   - ma288)  AS s2,   -- 1 h   .. 1 day -> timescale 4 h
+             stddev_pop(ma288  - ma2016) AS s3,   -- 1 day .. 1 wk  -> timescale 2 days
+             stddev_pop(ma2016 - ma8640) AS s4    -- 1 wk  .. 30 d  -> timescale 10 days
+      FROM ma
+    ),
+    episodes AS (
+      SELECT b.epoch_no, (sum(b.n) / (count(*) * (SELECT bin_s FROM const))) / t.mean_rate AS multiplier
+      FROM bins b, totals t
+      WHERE coalesce(b.epoch_no = ANY (ARRAY[660]::bigint[]), false)
+      GROUP BY b.epoch_no, t.mean_rate
+    )
+    SELECT k, v FROM (
+      SELECT 1 AS ord, 'n_bins' AS k, n_bins::text AS v FROM totals
+      UNION ALL SELECT 2, 'n_tx', n_tx::bigint::text FROM totals
+      UNION ALL SELECT 3, 'mean_rate', round(mean_rate::numeric, 4)::text FROM totals
+      UNION ALL SELECT 4, 'diurnal_amplitude', round(amplitude::numeric, 3)::text FROM diurnal
+      UNION ALL SELECT 5, 'diurnal_peak_hour_utc', round(peak_hour_utc::numeric, 1)::text FROM diurnal
+      UNION ALL SELECT 6, 'sigma_calibration', sigma_calibration::text FROM const
+      UNION ALL SELECT 10, 'layer_3600_sigma_raw',   round(s1::numeric, 4)::text FROM layers
+      UNION ALL SELECT 11, 'layer_14400_sigma_raw',  round(s2::numeric, 4)::text FROM layers
+      UNION ALL SELECT 12, 'layer_172800_sigma_raw', round(s3::numeric, 4)::text FROM layers
+      UNION ALL SELECT 13, 'layer_864000_sigma_raw', round(s4::numeric, 4)::text FROM layers
+      UNION ALL SELECT 20, 'layer_3600_factor',   round(exp(s1 * c.sigma_calibration)::numeric, 2)::text FROM layers, const c
+      UNION ALL SELECT 21, 'layer_14400_factor',  round(exp(s2 * c.sigma_calibration)::numeric, 2)::text FROM layers, const c
+      UNION ALL SELECT 22, 'layer_172800_factor', round(exp(s3 * c.sigma_calibration)::numeric, 2)::text FROM layers, const c
+      UNION ALL SELECT 23, 'layer_864000_factor', round(exp(s4 * c.sigma_calibration)::numeric, 2)::text FROM layers, const c
+      UNION ALL SELECT 30 + epoch_no::int, 'episode_epoch_' || epoch_no || '_multiplier', round(multiplier::numeric, 1)::text FROM episodes
+    ) kv
+    ORDER BY ord
+    ) TO STDOUT WITH (FORMAT text);

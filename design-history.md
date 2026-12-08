@@ -4,6 +4,22 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ---
 
+## 2026-12-08
+
+### D29 — Workload variants by reweighting real rows: `plutus-linear` and `plutus-squared`
+
+**Decision (Brian, 2026-12-08: "Do step 1 with both weightings", after 🤖's proposal).** Besides the mainnet mix, package two Plutus-heavy workloads made from the same proof-of-concept table by changing only the `weight` column, which the sampler already honors (D12) and the fidelity check already uses. `run-batch` picks one with `WORKLOAD=mainnet|plutus-linear|plutus-squared` (default `mainnet`).
+
+- **Transform** ([scripts/reweight_shape.py](scripts/reweight_shape.py)): `share = max(steps / max tx steps, memory / max tx memory)` from `maxTxExecutionUnits`, then `weight = round(share × 10⁹)` (`plutus-linear`) or `round(share² × 10¹²)` (`plutus-squared`); rows without Plutus get 0. Integer weights, because the schema's `weight` is an integer. The output is reproducible byte for byte, and `check-packaging.sh` regenerates and compares it.
+- **Why:** Leios has its own execution budget per endorser block (200 × 10⁹ steps, 720 × 10⁶ memory, beside 260,000 bytes of transactions). With the mainnet mix an endorser block runs out of bytes at about 17% of its steps budget, so execution limits are never exercised. With `plutus-linear` the steps budget is about 49% used when the bytes are full, and with `plutus-squared` about 88% (memory 70%): bytes and execution bind together.
+- **What fidelity means here:** the check compares a run with the weighted table, so a pass means the run matches the declared workload, not mainnet. The provenance sidecar records the transform and the source table's checksum.
+- **Limits:** the proof-of-concept table has only 135 transactions above 10⁹ steps, so `plutus-squared` effectively draws from about 107 distinct shapes (`plutus-linear` 787). txflow runs one burner per transaction (D22), so a heavy mainnet transaction's several script runs (4.96 on average under `plutus-squared`) become one run with their combined budget; execution load is matched, script count is not.
+
+**Alternatives considered.**
+- *Scaling the execution units of rows* (for example doubling every row's steps): reaches any target, but the rows would no longer be mainnet transactions. That is invented data (AGENTS.md), so not done.
+- *Keeping only script transactions* (weight 1 for Plutus rows): 29% of the steps budget at full bytes, too little to exercise execution limits.
+- *A larger extract that oversamples script transactions*, weighted by inverse inclusion probability, so that default weights still mean mainnet and the heavy variants draw from thousands of distinct heavy transactions. Better, but it changes how the shape table is sampled; left for Brian to decide.
+
 ## 2026-12-04
 
 ### D28 — Renamed leios-txgen to tx-mimic, binary and crate included
