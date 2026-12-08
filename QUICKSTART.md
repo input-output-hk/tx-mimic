@@ -90,3 +90,9 @@ Two images run together in one Podman pod: the Musashi node, with its chain data
    podman exec -it -e WAIT_FOR_QUIET=1 tx-mimic-toolbox run-batch first
    ```
    The results are in `~/tx-mimic-work/runs/`. Stop the pod with `podman kube down deploy/tx-mimic.yaml`; the node's database survives for the next start.
+
+## When Musashi's protocol parameters change
+
+Runs always use the node's current protocol parameters, so a change never makes a run invalid. But `run-batch` compares them with the snapshot packaged in [data/musashi-pparams.json](data/musashi-pparams.json), and when they differ it says so:
+- `protocol parameters differ from the packaged snapshot: …` — the run goes on. Refresh the snapshot (`cardano-cli dijkstra query protocol-parameters --testnet-magic 164 --out-file data/musashi-pparams.json`, or from the pod `podman exec tx-mimic-toolbox cardano-cli dijkstra query protocol-parameters --testnet-magic 164 > data/musashi-pparams.json`), commit it, and rebuild the image.
+- `the planner's built-in protocol parameters are out of date …` — the run stops, because a fee, size or execution-unit parameter that tx-mimic's planner has built in changed. Report it to the repository's maintainers; `ALLOW_PPARAMS_DRIFT=1` runs anyway, with the planner's estimates off ([README.md](README.md), Protocol parameters).

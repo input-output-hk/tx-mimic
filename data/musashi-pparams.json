@@ -1428,14 +1428,14 @@
     "maxBlockHeaderSize": 1100,
     "maxCollateralInputs": 3,
     "maxEndorserBlockExecutionUnits": {
-        "memory": 720000000,
-        "steps": 200000000000
+        "memory": 2160000000,
+        "steps": 600000000000
     },
-    "maxEndorserBlockReferencesSize": 40000,
-    "maxEndorserBlockTxsSize": 260000,
+    "maxEndorserBlockReferencesSize": 308000,
+    "maxEndorserBlockTxsSize": 2000000,
     "maxPledgeLeverage": null,
     "maxRefScriptSizePerBlock": 1048576,
-    "maxRefScriptSizePerEndorserBlock": 4000000,
+    "maxRefScriptSizePerEndorserBlock": 12000000,
     "maxRefScriptSizePerTx": 204800,
     "maxTxExecutionUnits": {
         "memory": 16500000,

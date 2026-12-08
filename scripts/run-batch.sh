@@ -50,7 +50,9 @@
 #                  4h@02:05-04:00. The whole run (START_DELAY_SLOTS + DURATION +
 #                  LAG + QUIET_MARGIN [10m]) must fit inside one window
 #   MEMPOOL_MAX_PCT [25]  the node's mempool must be at most this full (one
-#                  `txflow mempool` sample); 100 turns the check off
+#                  `txflow mempool` sample); 100 turns the check off, and also
+#                  txflow replay's own refusal to start above 90% (--allow-full-mempool),
+#                  for a run meant to compete with other load
 #   WAIT_FOR_QUIET=1  wait (sleeping, re-checking) instead of refusing
 #   Census and report (steps 5 and 8):
 #   CENSUS [1]     with SUBMITTER=txflow, sample the mempool every CENSUS_EVERY [30s]
@@ -65,13 +67,19 @@
 #   ALLOW_EPOCH_CROSSING=1  in Conway, allow a run that ends after the current
 #                  epoch (see the era guard in step 1; Musashi hard-forks to Dijkstra
 #                  at an epoch boundary after the 2026-12-04 respin)
+#   ALLOW_PPARAMS_DRIFT=1  submit even if the node's protocol parameters differ
+#                  from the packaged snapshot (data/musashi-pparams.json) in one
+#                  that tx-mimic's planner has built in (fees, sizes, execution
+#                  limits and prices, the Plutus V3 cost model; see step 1). Any
+#                  other difference is reported, not fatal: refresh the snapshot.
 #   ALLOW_FIDELITY_FAIL=1  submit even if the fidelity check fails. Its bounds do
 #                  not widen for small samples, so test batches of a few hundred
 #                  transactions usually fail it (300 over 10 min: size KS 0.106 > 0.10).
 #
 # Steps and their scripts:
 #   1. context      scripts/musashi-context.sh (era, tip, pparams, wallet UTxOs);
-#                   in Conway, refuse a run that would cross the epoch boundary
+#                   in Conway, refuse a run that would cross the epoch boundary;
+#                   compare the node's protocol parameters with the packaged snapshot
 #   2. plan         tx-mimic plan, with --start-hour-utc set to the schedule's start
 #   3. materialise  txflow materialise
 #   4. check        tx-mimic check --manifest (exit if fidelity fails), fee guard
@@ -170,8 +178,9 @@ submit_with_txflow() {
     trap "kill $census_pid 2> /dev/null || true" EXIT
   fi
   say "replay (txflow, $REPLAY_CONNECTIONS connections${census_pid:+, mempool census every $CENSUS_EVERY})"
-  local rc=0
-  "$TXFLOW" replay "$RUN_DIR/plan.yaml" "${common[@]}" --connections "$REPLAY_CONNECTIONS" \
+  local rc=0 full=()
+  (( MEMPOOL_MAX_PCT >= 100 )) && full=(--allow-full-mempool)
+  "$TXFLOW" replay "$RUN_DIR/plan.yaml" "${common[@]}" "${full[@]}" --connections "$REPLAY_CONNECTIONS" \
     --retry-missing-inputs 15m --events "$log/events.jsonl" --results "$log/results.json" || rc=$?
   if [[ -n "$census_pid" ]]; then kill "$census_pid" 2> /dev/null || true; wait "$census_pid" 2> /dev/null || true; trap - EXIT; fi
   jq -r 'select(.event == "start") | "schedule started at \(.utc) (tip slot \(.tip_slot))"' "$log/events.jsonl" >&2
@@ -300,6 +309,37 @@ if [[ "$ERA" == conway && "${ALLOW_EPOCH_CROSSING:-0}" != 1 ]]; then
   fi
 fi
 say "era $ERA"
+
+# Protocol parameters. The run always uses the node's (the context step queried
+# them), but the planner has some built in (PlanConfig::default and
+# MUSASHI_BURNER in crates/tx-mimic/src/plan.rs), and the snapshot in
+# data/musashi-pparams.json serves the offline checks and the Plutus-weighted
+# workloads (D29). A change to one the planner relies on makes its fee, size and
+# execution estimates wrong; any other change only makes the snapshot stale.
+PPARAMS_SNAPSHOT="$(installed data/musashi-pparams.json)"
+PLANNER_PPARAMS='["txFeePerByte","txFeeFixed","maxTxSize","maxValueSize","utxoCostPerByte",
+  "collateralPercentage","executionUnitPrices","maxTxExecutionUnits","minFeeRefScriptCostPerByte",
+  "maxRefScriptSizePerTx","refScriptCostStride","refScriptCostMultiplier"]'
+pparams_diff() {  # KEYS (a jq array, or null for all): keys whose values differ
+  jq -r --slurpfile live "$RUN_DIR/musashi-pparams.json" --argjson keys "$1" '
+    . as $snap | $live[0] as $live
+    | (if $keys == null then ($snap + $live | keys) else $keys end)
+    | map(select($snap[.] != $live[.])) | join(", ")' "$PPARAMS_SNAPSHOT"
+}
+planner_drift="$(pparams_diff "$PLANNER_PPARAMS")"
+cm_live="$(jq -c '.costModels.PlutusV3' "$RUN_DIR/musashi-pparams.json")"
+[[ "$cm_live" == "$(jq -c '.costModels.PlutusV3' "$PPARAMS_SNAPSHOT")" ]] ||
+  planner_drift="${planner_drift:+$planner_drift, }costModels.PlutusV3"
+other_drift="$(pparams_diff null)"
+if [[ -n "$other_drift" ]]; then
+  say "protocol parameters differ from the packaged snapshot: $other_drift. The run uses the node's; refresh the snapshot (cardano-cli dijkstra query protocol-parameters --testnet-magic $MAGIC --out-file data/musashi-pparams.json) and commit it"
+fi
+if [[ -n "$planner_drift" ]]; then
+  msg="the planner's built-in protocol parameters are out of date ($planner_drift changed): its fee, size and execution estimates are wrong; update PlanConfig::default and MUSASHI_BURNER in crates/tx-mimic/src/plan.rs, or set ALLOW_PPARAMS_DRIFT=1"
+  if [[ "${DRY_RUN:-0}" == 1 ]]; then say "dry run, protocol-parameter check would refuse: $msg"
+  elif [[ "${ALLOW_PPARAMS_DRIFT:-0}" == 1 ]]; then say "$msg; continuing anyway (ALLOW_PPARAMS_DRIFT=1)"
+  else echo "$msg" >&2; exit 1; fi
+fi
 
 # 2. Plan.
 say "plan: $COUNT transactions over $DURATION, seed $SEED, lag $LAG, start hour $START_HOUR UTC"
