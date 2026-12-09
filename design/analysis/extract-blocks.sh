@@ -1,12 +1,12 @@
 # shellcheck shell=bash
-# Export the per-block series used by the timing analyses in analysis/.
+# Export the per-block series used by the timing analyses in design/analysis/.
 #
 # Usage (from the repository root, with dbsync.env sourced):
 #   source dbsync.env
-#   bash analysis/extract-blocks.sh [EPOCH_FIRST EPOCH_LAST]
+#   bash design/analysis/extract-blocks.sh [EPOCH_FIRST EPOCH_LAST]
 #
 # Defaults to epochs 596..668, the window analyzed on 2026-11-23. Writes
-# analysis/data/blocks_<first>_<last>.tsv.gz (about 13.7 MB for 73 epochs; git-ignored)
+# design/analysis/data/blocks_<first>_<last>.tsv.gz (about 13.7 MB for 73 epochs; git-ignored)
 # with columns epoch_no, slot_no, block_no, tx_count, size, and a .sql file beside it
 # holding the exact query. No shebang: invoke with `bash`.
 

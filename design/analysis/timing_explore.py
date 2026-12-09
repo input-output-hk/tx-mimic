@@ -3,8 +3,8 @@
 # estimate), hourly autocorrelation, hour-of-day and day-of-week cycles, daily and per-epoch
 # totals; with and without epoch 660.
 #
-# Usage (from the repository root; input from analysis/extract-blocks.sh):
-#   python3 -I analysis/timing_explore.py analysis/data/blocks_596_668.tsv.gz
+# Usage (from the repository root; input from design/analysis/extract-blocks.sh):
+#   python3 -I design/analysis/timing_explore.py design/analysis/data/blocks_596_668.tsv.gz
 #
 # Exploratory discovery code (❓🤖 SCRUTINY); results and interpretation are in
 # journal/2026-11.md (2026-11-23). Seeded (numpy default_rng(1)) where it simulates.

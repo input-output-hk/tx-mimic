@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# The packaging checks the agent container can run (design-history.md D25):
+# The packaging checks the agent container can run (design/design-history.md D25):
 # everything short of building, which happens on the host.
 #
 # Usage (from the repository root, in the dev shell):

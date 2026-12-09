@@ -1,5 +1,5 @@
 # Podman kube file: a Musashi node and the tx-mimic toolbox in one pod
-# (design-history.md D25). The two containers share the node's socket through
+# (design/design-history.md D25). The two containers share the node's socket through
 # an in-pod volume, so no ssh forward is needed.
 #
 # One-time setup (host, in the repository):

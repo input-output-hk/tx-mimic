@@ -10,7 +10,7 @@
     flake-utils.url = "github:numtide/flake-utils";
   };
 
-  # STRATEGY (2026-11-24, design-history.md D24, D25). Everything we build is
+  # STRATEGY (2026-11-24, design/design-history.md D24, D25). Everything we build is
   # Rust (tx-mimic here, txflow from its repository at a pinned release) and is
   # built with nixpkgs' rustPlatform from the Cargo.lock files; Cardano node
   # binaries are upstream's prebuilt static releases. There is no Haskell
@@ -178,7 +178,7 @@
               (pkgs.python3.withPackages (
                 ps: with ps; [
                   # Discovery-phase exploration of extracted distributions and
-                  # fidelity plots, and the on-chain comparisons in analysis/.
+                  # fidelity plots (design/analysis/), and the on-chain comparisons in scripts/.
                   numpy
                   pandas
                   pyarrow

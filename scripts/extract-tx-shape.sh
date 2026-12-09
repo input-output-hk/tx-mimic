@@ -6,10 +6,10 @@
 #   bash scripts/extract-tx-shape.sh SEED SAMPLE_SIZE OUT_DIR [N_EPOCHS [EXCLUDE_EPOCHS]]
 #
 # EXCLUDE_EPOCHS is a comma-separated list of epochs left out of the window
-# (default "660", the burst epoch excluded by design-history.md D9; pass ""
+# (default "660", the burst epoch excluded by design/design-history.md D9; pass ""
 # to exclude nothing).
 #
-# Example (the proof-of-concept extract, design-history.md D8):
+# Example (the proof-of-concept extract, design/design-history.md D8):
 #   bash scripts/extract-tx-shape.sh leios-txgen-poc-1 5000 data/poc
 #
 # Writes OUT_DIR/tx_shape.tsv.gz and OUT_DIR/tx_shape.provenance.yaml. The

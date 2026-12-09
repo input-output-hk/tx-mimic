@@ -1,4 +1,4 @@
-# The two OCI images of design-history.md D25, built with
+# The two OCI images of design/design-history.md D25, built with
 # dockerTools.streamLayeredImage (no image tarball in the Nix store). Load one
 # with:
 #

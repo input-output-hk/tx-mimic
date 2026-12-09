@@ -1,4 +1,4 @@
-//! Fidelity check (AGENTS.md § Statistical ground rules; design-history.md
+//! Fidelity check (AGENTS.md § Statistical ground rules; design/design-history.md
 //! D18): how faithfully a plan reproduces its shape table and its timing spec.
 //!
 //! * **Columns.** For each shape column, the two-sample Kolmogorov–Smirnov
@@ -29,7 +29,7 @@
 //!
 //! The check passes when no realized column or correlation is `off` and
 //! (with a manifest) every padded transaction reaches its target. The timing
-//! result is reported but does not decide the verdict (design-history.md
+//! result is reported but does not decide the verdict (design/design-history.md
 //! D30): the planned arrivals and the reference band are draws from the same
 //! spec, so the comparison can only fail by chance (about 6% of plans).
 

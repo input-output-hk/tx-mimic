@@ -4,10 +4,10 @@
 #
 # Usage (from the repository root, inside `nix develop`, with a node socket):
 #   bash scripts/run-batch.sh NAME [extra tx-mimic plan options ...]
-# or, in the tx-mimic image (design-history.md D25), `run-batch NAME ...`.
+# or, in the tx-mimic image (design/design-history.md D25), `run-batch NAME ...`.
 #
 # Two directories: the install root (this script's parent: the repository, or
-# share/tx-mimic in the package), which holds scripts/, sql/, analysis/ and
+# share/tx-mimic in the package), which holds scripts/, sql/ and
 # data/; and the working directory TX_MIMIC_WORK [the install root], which
 # holds runs/, keys/ and the default node socket. In a checkout they are the
 # same, so nothing changes there.
@@ -47,7 +47,7 @@
 #   SKIP_SWEEP=1   leave the funds at the run address
 #   DRY_RUN=1      stop after step 4: nothing is submitted; gates, the era guard
 #                  and a failed fidelity check are reported, not fatal
-#   Quiet-network gate (step 0, before anything is planned; design-history.md D26):
+#   Quiet-network gate (step 0, before anything is planned; design/design-history.md D26):
 #   QUIET_WINDOWS ['']  other load's quiet periods, PERIOD@START-END in UTC (see
 #                  scripts/quiet_window.py); John's 4-hourly load on Musashi is
 #                  4h@02:05-04:00. The whole run must fit inside one window:
@@ -103,7 +103,7 @@
 set -euo pipefail
 
 # The whole body is a function, so bash parses the file before running any of it:
-# editing the script during a run cannot change the run (lessons-learned.md).
+# editing the script during a run cannot change the run (design/lessons-learned.md).
 main() {
 
 if [[ $# -lt 1 || "$1" == -* ]]; then

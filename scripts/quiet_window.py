@@ -15,7 +15,7 @@ Prints one line:
   never                        no window is long enough for NEEDED_S
 Exit status 0 for "fits", 1 otherwise; 2 for a bad SPEC.
 
-Called by scripts/run-batch.sh (QUIET_WINDOWS, WAIT_FOR_QUIET; design-history.md D26).
+Called by scripts/run-batch.sh (QUIET_WINDOWS, WAIT_FOR_QUIET; design/design-history.md D26).
 """
 
 import re

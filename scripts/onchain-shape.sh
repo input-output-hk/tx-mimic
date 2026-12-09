@@ -9,7 +9,7 @@
 # NAME_PREFIX selects manifest transactions by name (default `t`, the workload;
 # `''` for all). SHAPE_TABLE defaults to data/poc/tx_shape.tsv.gz. Writes OUT.tsv
 # (one row per transaction found on chain) and OUT.sql (the rendered query), then
-# prints the comparison from analysis/compare_onchain_shape.py.
+# prints the comparison from scripts/compare_onchain_shape.py.
 #
 # Read-only. It refuses to run unless PGOPTIONS makes the session read-only.
 #
@@ -42,7 +42,7 @@ main() {
 
   psql -X -v ON_ERROR_STOP=1 -A -F $'\t' -P footer=off -f "$sql" > "$out"
   echo "$(( $(wc -l < "$out") - 1 )) of $n transactions on chain; wrote $out" >&2
-  python3 -I "$repo_root/analysis/compare_onchain_shape.py" "$out" "$shape"
+  python3 -I "$repo_root/scripts/compare_onchain_shape.py" "$out" "$shape"
 }
 
 main "$@"

@@ -8,7 +8,7 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ### A Nix package's tests see only its fileset, and `builtins.fetchGit` follows the builder's git config
 
-🤖 Two failures in Brian's first image build after the 2026-12-09 review fixes. (1) The new test that ties `PlanConfig::default` to `data/musashi-pparams.json` passed under `cargo test` in the checkout and failed in `nix build` with "No such file or directory": [nix/tx-mimic.nix](nix/tx-mimic.nix) builds from a `lib.fileset` of `Cargo.*`, `crates/` and `data/poc/` only. A test that reads a new file needs that file added to the fileset, and `cargo test` in the checkout cannot catch the omission. (2) `builtins.fetchGit` of `https://github.com/…` asked for Brian's SSH key: it runs the user's `git`, which applies a `url."git@github.com:".insteadOf` rewrite from their git config, so a user without SSH access to GitHub (or without the key at hand) cannot build. Fixed with `fetchFromGitHub` (an HTTPS archive download checked by hash, no git), and `scripts/txflow.sh` downloads the same archive with `curl`.
+🤖 Two failures in Brian's first image build after the 2026-12-09 review fixes. (1) The new test that ties `PlanConfig::default` to `data/musashi-pparams.json` passed under `cargo test` in the checkout and failed in `nix build` with "No such file or directory": [nix/tx-mimic.nix](../nix/tx-mimic.nix) builds from a `lib.fileset` of `Cargo.*`, `crates/` and `data/poc/` only. A test that reads a new file needs that file added to the fileset, and `cargo test` in the checkout cannot catch the omission. (2) `builtins.fetchGit` of `https://github.com/…` asked for Brian's SSH key: it runs the user's `git`, which applies a `url."git@github.com:".insteadOf` rewrite from their git config, so a user without SSH access to GitHub (or without the key at hand) cannot build. Fixed with `fetchFromGitHub` (an HTTPS archive download checked by hash, no git), and `scripts/txflow.sh` downloads the same archive with `curl`.
 
 ### GitHub's compare status describes the second commit relative to the first
 
@@ -34,7 +34,7 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ### Name a pod so it cannot collide with containers you did not create
 
-🤖 The first host run of `bash deploy/play.sh` (D25) terminated the agent's own claude-env container. That container was named `leios-txgen`, after the repository, and so was the pod in [deploy/leios-txgen.yaml](deploy/leios-txgen.yaml). Podman pods and containers draw on the host's names, and `podman kube play --replace` tears down whatever already holds the names it is about to use, without asking. The exact path inside Podman (pod name against container name) was not confirmed ❓🤖 **SCRUTINY**; the effect was. Fixes: the agent's container now runs as `leios-txgen-env`, and `deploy/play.sh` refuses to run when a container outside the `leios-txgen` pod is named `leios-txgen`, `leios-txgen-node` or `leios-txgen-txgen`. In general, check a name's owner before a `--replace` or `--force` command that acts on it, and do not give a deployment the same name as the repository: development containers are often named that way too.
+🤖 The first host run of `bash deploy/play.sh` (D25) terminated the agent's own claude-env container. That container was named `leios-txgen`, after the repository, and so was the pod in [deploy/leios-txgen.yaml](../deploy/leios-txgen.yaml). Podman pods and containers draw on the host's names, and `podman kube play --replace` tears down whatever already holds the names it is about to use, without asking. The exact path inside Podman (pod name against container name) was not confirmed ❓🤖 **SCRUTINY**; the effect was. Fixes: the agent's container now runs as `leios-txgen-env`, and `deploy/play.sh` refuses to run when a container outside the `leios-txgen` pod is named `leios-txgen`, `leios-txgen-node` or `leios-txgen-txgen`. In general, check a name's owner before a `--replace` or `--force` command that acts on it, and do not give a deployment the same name as the repository: development containers are often named that way too.
 
 ## 2026-11-24
 
@@ -62,11 +62,11 @@ When offered funds fall short, `plan_funding` (`crates/txflow/src/materialise.rs
 
 ### Validate at the largest scale you will run, not only at a convenient one
 
-Phase 2 passed every check at 2,000 and 10,000 transactions and then failed at 100,000 in two ways. (1) An average per-entry byte cost, fitted on small asset ids, undershot once asset names had six digits, and txflow rejected a padding target below the natural size. The fix computes entry bytes exactly. (2) Funding grew superlinearly (1,794 sources at 10,000 over 1 hour, 39,182 at 100,000 over 1 day): over a day, chains hit the depth cap and token outputs accumulate, effects too small to see in an hour. Run the full-scale plan through the real builder ([scripts/txflow-offline-check.sh](scripts/txflow-offline-check.sh)) before calling a phase done.
+Phase 2 passed every check at 2,000 and 10,000 transactions and then failed at 100,000 in two ways. (1) An average per-entry byte cost, fitted on small asset ids, undershot once asset names had six digits, and txflow rejected a padding target below the natural size. The fix computes entry bytes exactly. (2) Funding grew superlinearly (1,794 sources at 10,000 over 1 hour, 39,182 at 100,000 over 1 day): over a day, chains hit the depth cap and token outputs accumulate, effects too small to see in an hour. Run the full-scale plan through the real builder ([scripts/txflow-offline-check.sh](../scripts/txflow-offline-check.sh)) before calling a phase done.
 
 ### Remove known overhead before judging fidelity: it can hide an error of the opposite sign
 
-txgen's size check first failed because txflow adds 67–107 bytes of mandatory attribution metadata to every transaction, so built transactions looked too large. Measuring that overhead exactly from the CBOR ([src/Leios/TxGen/Manifest.hs](src/Leios/TxGen/Manifest.hs)) and subtracting it showed the opposite problem: txflow's transactions are leaner than mainnet's (enterprise addresses, one signature), and most unpadded ones were 25–100 bytes *under* their mainnet size. Two errors of opposite sign had partly cancelled. Once the overhead was accepted, the fix was to pad to mainnet size plus the overhead. Measure every known, accepted overhead exactly and remove it, then judge what remains. A partly cancelling pair of errors looks like a smaller single error.
+txgen's size check first failed because txflow adds 67–107 bytes of mandatory attribution metadata to every transaction, so built transactions looked too large. Measuring that overhead exactly from the CBOR ([src/Leios/TxGen/Manifest.hs](../src/Leios/TxGen/Manifest.hs)) and subtracting it showed the opposite problem: txflow's transactions are leaner than mainnet's (enterprise addresses, one signature), and most unpadded ones were 25–100 bytes *under* their mainnet size. Two errors of opposite sign had partly cancelled. Once the overhead was accepted, the fix was to pad to mainnet size plus the overhead. Measure every known, accepted overhead exactly and remove it, then judge what remains. A partly cancelling pair of errors looks like a smaller single error.
 
 ### txflow: the specification is ahead of the code; test against the binary, not the spec
 
@@ -83,7 +83,7 @@ Fixes are in [design-history.md](design-history.md) D16. Validation: `bash scrip
 
 ### txflow's built transaction sizes follow a simple linear model
 
-For phase-1 transactions (one key, enterprise addresses), txflow's built size before padding is 227.1 + 36.1 × inputs + 39.0 × outputs + 6.2 × [validity start] + 1.011 × metadata bytes + 5.9 × [has metadata], with every residual within 2.6 bytes (106 transactions). The first guess (70 bytes per output, assuming Shelley base addresses) overestimated a 61-output transaction by 1,986 bytes. Calibrate size models against the builder you will actually use. The rounded-up model is `naturalSizeEstimate` in [src/Leios/TxGen/Plan.hs](src/Leios/TxGen/Plan.hs).
+For phase-1 transactions (one key, enterprise addresses), txflow's built size before padding is 227.1 + 36.1 × inputs + 39.0 × outputs + 6.2 × [validity start] + 1.011 × metadata bytes + 5.9 × [has metadata], with every residual within 2.6 bytes (106 transactions). The first guess (70 bytes per output, assuming Shelley base addresses) overestimated a 61-output transaction by 1,986 bytes. Calibrate size models against the builder you will actually use. The rounded-up model is `naturalSizeEstimate` in [src/Leios/TxGen/Plan.hs](../src/Leios/TxGen/Plan.hs).
 
 ### Patching a submodule: change a scratch clone, export with format-patch
 
@@ -97,7 +97,7 @@ Edit a clone of the submodule (never the submodule itself), run the upstream pro
 
 **Fix.** Express per-transaction aggregates as `CROSS JOIN LATERAL (SELECT … WHERE child.tx_id = s.id)`, which forces an index lookup per sampled transaction. For tables with no index on the consuming transaction (`redeemer.tx_id` and `reference_tx_in.tx_in_id` on this instance), scan once, filtered to the sample into a `MATERIALIZED` CTE, then do lateral lookups from those rows.
 
-**Validation.** `EXPLAIN (COSTS off)` on the rendered query: every `tx_in` and `tx_out` scan line must be followed by an `Index Cond`, and the only `Seq Scan` lines should be on the tables that lack an index. See [sql/tx_shape.sql.in](sql/tx_shape.sql.in).
+**Validation.** `EXPLAIN (COSTS off)` on the rendered query: every `tx_in` and `tx_out` scan line must be followed by an `Index Cond`, and the only `Seq Scan` lines should be on the tables that lack an index. See [sql/tx_shape.sql.in](../sql/tx_shape.sql.in).
 
 ### Temporary tables need a read-write transaction; use MATERIALIZED CTEs instead
 
@@ -109,7 +109,7 @@ Edit a clone of the submodule (never the submodule itself), run the upstream pro
 
 ### GHC 9.12.4 panic building ghcide 2.13.0.0 (nixpkgs 26.05)
 
-GHC panics (`GHC/Core/Subst.hs:196`, implicit-parameter dictionaries `$dIP_*`) while compiling ghcide's profiling objects. Disabling library profiling for ghcide alone then breaks its reverse dependencies ("Perhaps you haven't installed the profiling libraries for package ghcide"). Fix: disable profiling for ghcide, hls-test-utils, and haskell-language-server together. Details and removal criteria are in the WORKAROUND comment in [flake.nix](flake.nix).
+GHC panics (`GHC/Core/Subst.hs:196`, implicit-parameter dictionaries `$dIP_*`) while compiling ghcide's profiling objects. Disabling library profiling for ghcide alone then breaks its reverse dependencies ("Perhaps you haven't installed the profiling libraries for package ghcide"). Fix: disable profiling for ghcide, hls-test-utils, and haskell-language-server together. Details and removal criteria are in the WORKAROUND comment in [flake.nix](../flake.nix).
 
 ### `pkill -f PATTERN` can kill the shell that runs it
 

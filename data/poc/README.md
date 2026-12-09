@@ -1,6 +1,6 @@
 # 🤖 Proof-of-concept workload (mainnet, epochs 596–668)
 
-A small, committed workload for developing and testing the generator. The shape table and the timing spec were extracted from Cardano mainnet with cardano-db-sync (schema 15.47.6) over the last 73 complete epochs as of 2026-11-23, leaving out the burst epoch 660 ([design-history.md](../../design-history.md) D1, D9).
+A small, committed workload for developing and testing the generator. The shape table and the timing spec were extracted from Cardano mainnet with cardano-db-sync (schema 15.47.6) over the last 73 complete epochs as of 2026-11-23, leaving out the burst epoch 660 ([design-history.md](../../design/design-history.md) D1, D9).
 
 | File | Contents | Schema specification | Format |
 |---|---|---|---|

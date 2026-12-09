@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Move the Musashi node pin to the latest official release (design-history.md
+# Move the Musashi node pin to the latest official release (design/design-history.md
 # D25): nix/cardano-node-leios.nix (version, the leios-prototype revision and
 # the Linux tarball hashes) and the network files in nix/musashi/ (Musashi's
 # config, topology, genesis files and peer snapshot from the Operations Book).
@@ -13,7 +13,7 @@
 #
 # It refuses a tag below the network's MinNodeVersion, and a release whose
 # notes carry a `> [!CAUTION]` callout (rc-2026w48's said "Run 2026w47 or
-# await 2026w49"; lessons-learned.md, 2026-12-02) unless FORCE=1. It prints the
+# await 2026w49"; design/lessons-learned.md, 2026-12-02) unless FORCE=1. It prints the
 # release notes (look for "respin" or "resync" before committing) and the
 # diff summary, and changes nothing outside the two places above. Commit the bump on
 # its own, then rebuild the images on the host.

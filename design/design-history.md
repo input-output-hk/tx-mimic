@@ -6,6 +6,16 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ## 2026-12-09
 
+### D31 — Design and agent records move to `design/` for the handover
+
+**Decision (Brian, 2026-12-09; carried out by 🤖).** For the handover to the engineering team, the records of how the project was designed and run move into `design/`: this file, [lessons-learned.md](lessons-learned.md), [journal/](journal/), [analysis/](analysis/) (the discovery scripts), [spikes/](spikes/), and the design-phase [AGENTS.md](AGENTS.md). The two on-chain comparisons that the packaged `onchain-timing` and `onchain-shape` commands run (`compare_onchain_*.py`) move to `scripts/`, since they are product. A short [AGENTS.md](../AGENTS.md) at the root keeps what anyone changing the code needs (checks, statistical ground rules, safety, pins); the agent tools that read it look only at the root.
+
+**Rationale.** The rest of the repository (code, scripts, queries, data, packaging, user docs) is what the team runs and maintains; the design records explain it but are not needed to use it. Separating them makes the product's tree read as a product, while every decision stays one link away.
+
+**Alternatives considered.** Leaving the layout as it was (no churn, but process documents mixed with the product at the root); dropping the records from the repository (loses the rationale the code cites as D-numbers); stripping the D-number citations from the code (loses the reasons behind non-obvious choices).
+
+**Consequences.** Links and path mentions in code comments, scripts, Nix files and docs point at the new places; relative links inside the moved documents were rewritten to stay valid, without changing their text otherwise. Left as they were: `data/`'s tables, timing specs and provenance (which record what generated them; only its READMEs' links changed) and the strings tx-mimic and the scripts write into their outputs (plan and report headers, provenance), so plans and the Plutus-weighted tables are byte-identical. `git log --follow` shows a moved file's history.
+
 ### D30 — The timing comparison is reported, not part of the fidelity verdict
 
 **Decision (🤖, at Brian's request to fix the 2026-12-09 review's findings).** `tx-mimic check` and the plan report still compute the Haar wavelet-variance comparison of D18 and print it (`within_band`, the scales outside the band), but the verdict, and so `check`'s exit status and `run-batch`'s fidelity gate, no longer depend on it. The verdict is the shape columns, the correlations and (with a manifest) the built sizes.
@@ -27,7 +37,7 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 **Decision (Brian, 2026-12-08: "Do step 1 with both weightings", after 🤖's proposal).** Besides the mainnet mix, package two Plutus-heavy workloads made from the same proof-of-concept table by changing only the `weight` column, which the sampler already honors (D12) and the fidelity check already uses. `run-batch` picks one with `WORKLOAD=mainnet|plutus-linear|plutus-squared` (default `mainnet`).
 
-- **Transform** ([scripts/reweight_shape.py](scripts/reweight_shape.py)): `share = max(steps / max tx steps, memory / max tx memory)` from `maxTxExecutionUnits`, then `weight = round(share × 10⁹)` (`plutus-linear`) or `round(share² × 10¹²)` (`plutus-squared`); rows without Plutus get 0. Integer weights, because the schema's `weight` is an integer. The output is reproducible byte for byte, and `check-packaging.sh` regenerates and compares it.
+- **Transform** ([scripts/reweight_shape.py](../scripts/reweight_shape.py)): `share = max(steps / max tx steps, memory / max tx memory)` from `maxTxExecutionUnits`, then `weight = round(share × 10⁹)` (`plutus-linear`) or `round(share² × 10¹²)` (`plutus-squared`); rows without Plutus get 0. Integer weights, because the schema's `weight` is an integer. The output is reproducible byte for byte, and `check-packaging.sh` regenerates and compares it.
 > [!WARNING]
 > 2026-12-08 (🤖): the endorser-block limits below came from a stale snapshot. On Musashi they are 2,000,000 bytes of transactions, 600 × 10⁹ steps and 2.16 × 10⁹ memory (refreshed `data/musashi-pparams.json`). With those, the mainnet mix fills the bytes at 43% of the steps budget, and the steps limit binds first for `plutus-linear` (at 80% of the bytes) and `plutus-squared` (at 45%). The conclusion stands, more strongly: the Plutus-weighted workloads make execution, not size, the binding limit. The transform and the tables are unchanged (they use only the per-transaction limits, which did not change).
 
@@ -77,9 +87,9 @@ txflow from its upstream release; the submodule and patches retired
 **What happened upstream.** Our three patches went up as stacked pull requests on 2026-12-03 (journal). Will Wolff merged #21 (offset cap) as is. He landed #22 and #23 together as #25: our two commits rebased, plus his fixes for his review (a duplicate send's rejection no longer overwrites an earlier acceptance; a `--give-up-after` limit, default 10 min, when the node cannot be reached; a cap on the census's set of distinct ids), and released them as **txflow v0.4.0** (`fe81123`, 2026-12-04). Between our old base `5c0b0c2` and v0.4.0, `txflow-core`, `materialise.rs` and the burner changed only by our own patches, so plans, manifests and the size calibration (journal 2026-11-23) are unaffected; the command-line flags we use are unchanged.
 
 **What changed here.**
-- The pin is [nix/txflow.json](nix/txflow.json) (`version`, `rev`), read by Nix and by the scripts.
-- Nix ([nix/txflow.nix](nix/txflow.nix)) fetches that commit and builds it with txflow's own `Cargo.lock`, with no patches.
-- In a checkout, [scripts/txflow.sh](scripts/txflow.sh) fetches the commit into `target/txflow/REV` (git-ignored) and builds it with `cargo build --locked`; `run-batch.sh`, `sweep-run.sh` and `txflow-offline-check.sh` use it. The packaged commands still get the Nix-built txflow through `TXFLOW`.
+- The pin is [nix/txflow.json](../nix/txflow.json) (`version`, `rev`), read by Nix and by the scripts.
+- Nix ([nix/txflow.nix](../nix/txflow.nix)) fetches that commit and builds it with txflow's own `Cargo.lock`, with no patches.
+- In a checkout, [scripts/txflow.sh](../scripts/txflow.sh) fetches the commit into `target/txflow/REV` (git-ignored) and builds it with `cargo build --locked`; `run-batch.sh`, `sweep-run.sh` and `txflow-offline-check.sh` use it. The packaged commands still get the Nix-built txflow through `TXFLOW`.
 - Removed: the `vendor/txflow` submodule and `.gitmodules`, `patches/txflow/`, `scripts/apply-txflow-patches.sh`, and the patched lock-file copy `nix/txflow/Cargo.lock`. `scripts/check-packaging.sh` now checks that the pinned rev is the commit of the tag `v<version>`.
 - Future txflow changes go upstream as pull requests (AGENTS.md).
 
@@ -98,14 +108,14 @@ txflow from its upstream release; the submodule and patches retired
 
 **What changed.**
 - **Quiet-network gate** (`scripts/run-batch.sh` step 0, before anything is planned, so a refusal costs nothing):
-  - `QUIET_WINDOWS`: known other load as repeating UTC cycles, `PERIOD@START-END` for the quiet part ([scripts/quiet_window.py](scripts/quiet_window.py)). The whole run must fit in one window: start delay + `DURATION` + `LAG` + `QUIET_MARGIN` (10 min). The pod sets John's cycle, `4h@02:05-04:00`; the script's default is empty (no check).
+  - `QUIET_WINDOWS`: known other load as repeating UTC cycles, `PERIOD@START-END` for the quiet part ([scripts/quiet_window.py](../scripts/quiet_window.py)). The whole run must fit in one window: start delay + `DURATION` + `LAG` + `QUIET_MARGIN` (10 min). The pod sets John's cycle, `4h@02:05-04:00`; the script's default is empty (no check).
   - `MEMPOOL_MAX_PCT` (25): one `txflow mempool` sample. Before `x25-pod` the mempool never passed 14%; John's load filled it. 100 turns the check off.
   - Refuses by default, naming the next start that fits; `WAIT_FOR_QUIET=1` sleeps and rechecks instead (D25's "later, optional" `WAIT_FOR_QUIET`). A dry run only reports what the gate would do.
 - **Census during the replay** (`CENSUS=1`, every `CENSUS_EVERY` = 30 s): `txflow mempool --manifest` counts our transactions, a size class (`CENSUS_SIZES`; the pod sets 1300, John's) and others, into `log/mempool.tsv`. It takes one node connection, so with it `REPLAY_CONNECTIONS` may be at most 7 (8 in all, the AGENTS.md limit). It answers the question `x25-pod` left open: whose transactions fill the mempool.
-- **Run report without db-sync** ([scripts/run_report.py](scripts/run_report.py), at the end of every run and as `run-report RUN_DIR`): send lag and the late share (`LATE_MS`, 10 s), inclusion latency from the on-chain slots txflow's replay logs (slot time = Shelley `systemStart` + slot, 1-s slots on Musashi, packaged with the scripts), and the mempool's fill and census, overall and by 5-minute window. Three of its lines go into `summary.txt`.
+- **Run report without db-sync** ([scripts/run_report.py](../scripts/run_report.py), at the end of every run and as `run-report RUN_DIR`): send lag and the late share (`LATE_MS`, 10 s), inclusion latency from the on-chain slots txflow's replay logs (slot time = Shelley `systemStart` + slot, 1-s slots on Musashi, packaged with the scripts), and the mempool's fill and census, overall and by 5-minute window. Three of its lines go into `summary.txt`.
   - Checked against db-sync on `x25-1h` (2026-11-24): inclusion after first send p50 45.6 s and p99 126.5 s from slots, against 45.5 s and 125.9 s from db-sync block times.
 - **db-sync becomes optional:** `onchain-timing` and `onchain-shape` stay (scripts and image commands) for what only block data shows: block sizes and gaps, and ranking block against endorser-block certificate. Nothing in `run-batch` used db-sync before either; the change is that the report now covers timing without it.
-- **Packaging:** `nix flake check` (lint as a derivation, [nix/checks.nix](nix/checks.nix), plus txgen with its tests, txflow, the scripts package and both images); the scripts package carries Musashi's Shelley genesis and a `run-report` command; the Haskell entries left `.gitignore`.
+- **Packaging:** `nix flake check` (lint as a derivation, [nix/checks.nix](../nix/checks.nix), plus txgen with its tests, txflow, the scripts package and both images); the scripts package carries Musashi's Shelley genesis and a `run-report` command; the Haskell entries left `.gitignore`.
 
 **Alternatives considered.**
 - **Gate on the mempool alone:** it sees load already present, not load about to start; `x25-pod` started in an empty mempool 38 minutes before John's load.
@@ -244,7 +254,7 @@ txflow from its upstream release; the submodule and patches retired
 The Haskell code stays until Brian has reviewed the comparison; removing it, and GHC, cabal and CHaP from the flake, is a separate change.
 
 **Result (2026-11-24, 🤖): the Rust version reproduces the Haskell exactly.** For the same inputs and seed, it writes byte-identical specs, reports and fidelity checks. The spec's header comment is the only difference: it names the Rust version and D24.
-- **[scripts/compare-txgen.sh](scripts/compare-txgen.sh): 71 of 71 cases identical,** including exit codes. The cases cover the proof-of-concept inputs over 5 seeds with the batch settings, every phase switch, deep chains, tiny runs, a 40,000-transaction plan, and 6 random edge-case tables.
+- **[scripts/compare-txgen.sh](../scripts/compare-txgen.sh): 71 of 71 cases identical,** including exit codes. The cases cover the proof-of-concept inputs over 5 seeds with the batch settings, every phase switch, deep chains, tiny runs, a 40,000-transaction plan, and 6 random edge-case tables.
 - **`check --manifest` on all 10 recorded runs under `runs/`: identical** for the two versions. That includes a dry run of `scripts/run-batch.sh` with the Rust `txgen`, in which txflow materialised all 10,746 transactions.
 - **Recorded plans:** the Rust version replans 8 of 9 exactly. The ninth (`smoke20`) came from the earlier phase-1 planner, which the current Haskell does not reproduce either.
 - **Exact reproduction needed one more piece than planned.** Besides SplitMix64, the report's decimal formatting had to copy Haskell's `showFFloat`, which rounds ties to even on the shortest decimal (lessons-learned, 2026-11-24).
@@ -261,7 +271,7 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 
 ### D23 — Submission client in Rust, inside txflow (`replay`, N2C first), not in Haskell
 
-**Decision (Brian, accepting 🤖's proposal).** Replace the `cardano-cli` stopgap ([scripts/submit-manifest.sh](scripts/submit-manifest.sh)) with a Rust submitter that keeps its connection to the node open, written as part of txflow, not as a Haskell client. This supersedes the "custom Haskell client" in D11's **Submission** paragraph and the dedicated client D19 deferred.
+**Decision (Brian, accepting 🤖's proposal).** Replace the `cardano-cli` stopgap ([scripts/submit-manifest.sh](../scripts/submit-manifest.sh)) with a Rust submitter that keeps its connection to the node open, written as part of txflow, not as a Haskell client. This supersedes the "custom Haskell client" in D11's **Submission** paragraph and the dedicated client D19 deferred.
 - **Shape.** It implements txflow's own unbuilt `replay` and `fund` (txflow `specs/spec.md` FR-016 to FR-022), reading the manifest and schedule through txflow's types.
 - **Transport.** The first transport is node-to-client (N2C) LocalTxSubmission (FR-019): it reports the node's accept or reject with a reason, which the retry policy needs. Node-to-node (N2N) TxSubmission (FR-018) comes later, if transactions should enter through several relays.
 - **Retries** for missing inputs, as in `submit-manifest.sh`, are an opt-in setting. txflow deliberately submits descendants of rejected transactions, for edge-case experiments (spec § Edge Cases), so retries cannot be the default.
@@ -311,18 +321,18 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
   - connections opened one at a time, with backoff, and reopened the same way after a failure;
   - a transaction in flight on a connection that dies is "unknown": the client checks for it (mempool `HasTx`, then its outputs) before resending.
 
-**Implemented (2026-11-24, 🤖).** [patches/txflow/0002](patches/txflow/0002-Add-fund-and-replay-over-N2C-LocalTxSubmission.patch) adds `txflow fund` and `txflow replay`. Its design note is `specs/replay-n2c.md` inside the patch, in txflow's own style, for Will's team.
+**Implemented (2026-11-24, 🤖).** [patches/txflow/0002](../patches/txflow/0002-Add-fund-and-replay-over-N2C-LocalTxSubmission.patch) adds `txflow fund` and `txflow replay`. Its design note is `specs/replay-n2c.md` inside the patch, in txflow's own style, for Will's team.
 - **CI.** It passes txflow's CI checks (fmt, clippy `-D warnings`, 221 tests, 12 of them new).
 - **Delivery.**
-  - [scripts/run-batch.sh](scripts/run-batch.sh) uses it with `SUBMITTER=txflow`; `cli` stays the default.
-  - [scripts/submit-manifest.sh](scripts/submit-manifest.sh) now caps its own node calls at 8 (`NODE_SLOTS`, Brian's limit for every method).
+  - [scripts/run-batch.sh](../scripts/run-batch.sh) uses it with `SUBMITTER=txflow`; `cli` stays the default.
+  - [scripts/submit-manifest.sh](../scripts/submit-manifest.sh) now caps its own node calls at 8 (`NODE_SLOTS`, Brian's limit for every method).
 - **Deviations from the scope above, settled while building:**
   - **One socket per run.** Several N2C targets would need one pool per node.
   - **Missing inputs.** A rejection counts as one about missing inputs when any error names them: a missing input brings knock-on errors, such as value not conserved, with it.
   - **Resends.** A transaction left unknown is sent again only after two polls find it in neither the mempool nor the chain.
   - **Time 0 is when the tip reaches the start slot**, as in `submit-manifest.sh`. The tip moves only with blocks, so time 0 can be up to one block interval late.
 
-**Mempool watch moved into txflow (Brian, 2026-11-24: "Put it in txflow as patch 0003").** [patches/txflow/0003](patches/txflow/0003-Add-mempool-command-sizes-and-census-over-N2C-LocalT.patch) adds `txflow mempool`, which took over the spike's two remaining diagnostics, `sizes` and the mempool census. Everything else the spike did was already in patch 0002, so its code was removed; [spikes/n2c/README.md](spikes/n2c/README.md) maps each part to where it went.
+**Mempool watch moved into txflow (Brian, 2026-11-24: "Put it in txflow as patch 0003").** [patches/txflow/0003](../patches/txflow/0003-Add-mempool-command-sizes-and-census-over-N2C-LocalT.patch) adds `txflow mempool`, which took over the spike's two remaining diagnostics, `sizes` and the mempool census. Everything else the spike did was already in patch 0002, so its code was removed; [spikes/n2c/README.md](spikes/n2c/README.md) maps each part to where it went.
 - **Why in txflow:** it shares the connection code and the LocalTxMonitor codec with `replay`, and is useful to anyone running replay on a shared testnet.
 - **The rejected alternative** was a standalone tool in `scripts/`, so that Will's team would receive nothing beyond the agreed `fund`/`replay`.
 - **Connections:** it uses one connection, within the 8-connection rule.
@@ -332,7 +342,7 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 **Context.** txflow at our pin (`5c0b0c2`, unchanged upstream on 2026-11-23) builds three of the constructs phase 3 needs: a per-transaction script `cost`, which it realizes as a run of its burner script; `reference_script: { bytes: N }` on outputs; and `reference_inputs`. It has no `datum` and no `validators`, and outputs can only go to wallets, not to script addresses.
 
 **Decisions (🤖, within D13 and D19; for Brian's review).**
-1. **Execution units go to txflow's burner** (D13's `cost` route). A row with execution units gets `cost: { cpu, mem }` in absolute units, placed where the burner can actually reach (`burnerCost` in [src/Leios/TxGen/Plan.hs](src/Leios/TxGen/Plan.hs)):
+1. **Execution units go to txflow's burner** (D13's `cost` route). A row with execution units gets `cost: { cpu, mem }` in absolute units, placed where the burner can actually reach (`burnerCost` in [src/Leios/TxGen/Plan.hs](../src/Leios/TxGen/Plan.hs)):
    - Planning uses the burner's affine cost model, calibrated under Musashi's PlutusV3 cost model (base 7,576,215 steps and 38,164 memory units; hashing about 20,000 steps per unit; counting 239). A target is clamped to the burner's floor and to `maxTxExecutionUnits`, then rounded down to a reachable point. Steps are raised only below 239 steps per unit; memory only above about 20,000 steps per unit.
    - The point is then re-solved until it no longer moves, so txflow's own solver lands on it. Result: 3,387 of 3,387 runs measured exactly as planned.
    - txflow adds a burner-locked fuel input to each script transaction, so the plan gives the row one ordinary input fewer, keeping at least one. `n_inputs` stays exact except for script rows with one input (2.5% of transactions).
@@ -354,7 +364,7 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
    - Clean-up spends pool outputs at most 150,000 reference-script bytes per transaction (`maxRefScriptSizePerTx` is 204,800).
    - txflow's collateral output stays at the run address; the run-key recovery step sweeps it.
 7. **`--no-scripts`** turns phase 3 off. The plan is then byte-identical to phase 2.
-8. **Offline validation uses Musashi's protocol parameters.** [scripts/txflow-offline-check.sh](scripts/txflow-offline-check.sh) uses [data/musashi-pparams.json](data/musashi-pparams.json), a snapshot of `cardano-cli dijkstra query protocol-parameters` from 2026-11-23, by default. The demo context's inline parameters lack cost models and execution prices.
+8. **Offline validation uses Musashi's protocol parameters.** [scripts/txflow-offline-check.sh](../scripts/txflow-offline-check.sh) uses [data/musashi-pparams.json](../data/musashi-pparams.json), a snapshot of `cardano-cli dijkstra query protocol-parameters` from 2026-11-23, by default. The demo context's inline parameters lack cost models and execution prices.
 
 **Alternatives considered.**
 - *Implement `always_succeeds` validators and datums in txflow* (D13's `--scripts=validators`). This would realize script addresses, several script inputs and datums, but it is a substantial patch, and the burner already matches the execution budget, which is the load that matters for Leios.
@@ -378,7 +388,7 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 
 ### D20 — Phase 2: synthetic native assets, setup minting, clean-up burning
 
-**Decision (🤖, while Brian was away; for his review).** Implemented in [src/Leios/TxGen/Plan.hs](src/Leios/TxGen/Plan.hs) and [src/Leios/TxGen/Txflow.hs](src/Leios/TxGen/Txflow.hs). Native assets are on by default; `--no-assets` gives phase-1 plans, identical to before.
+**Decision (🤖, while Brian was away; for his review).** Implemented in [src/Leios/TxGen/Plan.hs](../src/Leios/TxGen/Plan.hs) and [src/Leios/TxGen/Txflow.hs](../src/Leios/TxGen/Txflow.hs). Native assets are on by default; `--no-assets` gives phase-1 plans, identical to before.
 - **Synthetic tokens.** 16 txflow time-lock policies (`p01`–`p16`, `after_slot` 1–16, no signature needed) and asset names `a<id>`; 10¹² units minted per asset so repeated splitting never runs out. Consecutive ids share a policy in blocks of 32 (`assetPolicy`), so outputs carry few policies, as mainnet multi-asset outputs mostly do. ❓🤖 **SCRUTINY:** the shape table does not record policies per output. Before the blocking, each asset had its own policy, which inflated asset outputs by about 31 bytes per entry and pushed one unpadded transaction 1,570 bytes over its mainnet size.
 - **Rows with asset outputs** (`A` outputs, `E` entries, `M` mints). The row's `E` entries are placed round-robin over a set `S` of distinct assets: every asset in `S` is placed, no output repeats one, and nothing leaks into `change`. `S` is the `M` minted assets plus token inputs holding `⌈E/A⌉ − M … E − M` distinct assets. Further input slots are filled with token inputs while the distinct assets stay within that budget, as mainnet spends asset UTxOs as ordinary inputs; this cut funding sources from 1,119 to 305 on a 2,000-transaction plan. Holdings from several inputs are merged per asset. A row's change output may carry assets; txflow gives `change` whatever the listed outputs leave, which by construction is exactly its planned share.
 - **Burn rows** (mint entries but no asset outputs; 6 of 5,000 rows): consume a token input holding exactly `M` assets and burn all of it.
@@ -416,7 +426,7 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 
 ### D18 — Fidelity check: KS per column, correlations, wavelet-variance timing band, built sizes
 
-**Decision (🤖, implementing AGENTS.md's ground rule "Validation is part of the pipeline"; thresholds for Brian's review).** `txgen check` (and the report of `txgen plan`) assesses a plan with [src/Leios/TxGen/Fidelity.hs](src/Leios/TxGen/Fidelity.hs). `check` exits non-zero when the verdict is fail.
+**Decision (🤖, implementing AGENTS.md's ground rule "Validation is part of the pipeline"; thresholds for Brian's review).** `txgen check` (and the report of `txgen plan`) assesses a plan with [src/Leios/TxGen/Fidelity.hs](../src/Leios/TxGen/Fidelity.hs). `check` exits non-zero when the verdict is fail.
 - **Columns.** The two-sample Kolmogorov–Smirnov (KS) statistic between the weighted table and both the *sampled* and the *realized* values (the plan's emitted values, or txflow's built sizes with `--manifest`). Grades for realized columns: *exact* when KS is at most the α = 0.01 sampling-noise bound `1.628 √((n + m)/(n m))`, *approximate* up to 0.10, *off* beyond. Columns the current phase does not generate are *not realized*, with their gap still shown.
 - **Joint structure.** Pearson correlation of `log(1 + x)` between pairs of realized columns, weighted table vs realized. Exact up to 0.05, approximate up to 0.10.
 - **Timing.** Haar wavelet variance of arrival counts at dyadic bin widths from 1 s, compared with the range over 39 independent simulations of the same timing spec at the same count and duration. Pass when at most 10% of scales (at least 1) fall outside. A Poisson reference is shown.
@@ -436,8 +446,8 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 
 > [!TIP]
 > **Resolved 2026-11-23 (Brian: "Don't worry about the extra metadata needed by txflow, but investigate other discrepancies").**
-> - **Attribution is accepted overhead and excluded from size comparisons.** [src/Leios/TxGen/Manifest.hs](src/Leios/TxGen/Manifest.hs) measures it exactly from each built transaction's CBOR: 67–72 bytes beside other auxiliary data, and 102–107 when it is the only auxiliary data, because it then brings the whole map and the body's 35-byte hash.
-> - **Second discrepancy, found by excluding it.** txflow builds leaner transactions than mainnet (enterprise addresses, one signature), so padding to the mainnet size left many transactions *under* their size. The planner now pads to mainnet size + attribution (70) − mean padding overshoot (36), and pads only when that lands nearer the mainnet size than leaving the transaction unpadded (`choosePad` in [src/Leios/TxGen/Plan.hs](src/Leios/TxGen/Plan.hs)).
+> - **Attribution is accepted overhead and excluded from size comparisons.** [src/Leios/TxGen/Manifest.hs](../src/Leios/TxGen/Manifest.hs) measures it exactly from each built transaction's CBOR: 67–72 bytes beside other auxiliary data, and 102–107 when it is the only auxiliary data, because it then brings the whole map and the body's 35-byte hash.
+> - **Second discrepancy, found by excluding it.** txflow builds leaner transactions than mainnet (enterprise addresses, one signature), so padding to the mainnet size left many transactions *under* their size. The planner now pads to mainnet size + attribution (70) − mean padding overshoot (36), and pads only when that lands nearer the mainnet size than leaving the transaction unpadded (`choosePad` in [src/Leios/TxGen/Plan.hs](../src/Leios/TxGen/Plan.hs)).
 > - **Result** (10,000 over 1 hour, seed 42, txflow-built sizes): **verdict pass**. `size_bytes` is approximate, KS 0.079 (from 0.185), mean 1,244.7 vs 1,248.1. Padded transactions' attribution-free size minus mainnet size: median +5, middle half −15 to +23 bytes. Unpadded ones: median −26.
 > - **Residual.** Granularity: 64-byte padding chunks, and the all-or-nothing cost of creating auxiliary data. KS is sensitive to it because mainnet sizes cluster at exact values. **Open for Brian:** keep KS for size, or grade size at txflow's padding resolution (for example, KS on 64-byte bins).
 
@@ -452,7 +462,7 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 > Superseded in part on 2026-11-24 by D25: the node and `cardano-cli` follow the latest weekly Musashi release (moved by `scripts/bump-musashi-node.sh`, which refuses a tag below `MinNodeVersion`), no longer the Operations Book's recommended week.
 
 **Decision (Brian; implementation 🤖).**
-- **Binaries.** The dev shell's `cardano-cli`/`cardano-node` are upstream's prebuilt Leios-prototype release **`rc-2026w45`** (input-output-hk/ouroboros-leios GitHub Releases, musl-static tarball), packaged by [nix/cardano-node-leios.nix](nix/cardano-node-leios.nix).
+- **Binaries.** The dev shell's `cardano-cli`/`cardano-node` are upstream's prebuilt Leios-prototype release **`rc-2026w45`** (input-output-hk/ouroboros-leios GitHub Releases, musl-static tarball), packaged by [nix/cardano-node-leios.nix](../nix/cardano-node-leios.nix).
   - **Provenance.** Adapted from bwbush/ouroboros-leios-exploration's derivation; arc-leios-ha (`baselining/runtime/bundle.nix`) uses the same tarballs.
   - **Pin and checks.** x86_64-linux SRI `sha256-aMt3AlviVc9GvuFoa9qqfbYzCEoUAmPLrse5+n1bs4E=` (upstream's own `.sha256`, verified 2026-11-23). The install check requires `cardano-cli --version` to report `intersectmbo/cardano-node` rev `7b8ca5a178ee47a6f34be88de299ce936588bf9d` (branch `leios-prototype`, per the release tag's `flake.lock`). No new flake input, so `flake.lock` is unchanged.
 - **Mainnet binaries off PATH.** The 11.1.3 binaries (`cardano-node-bin`) leave the shell's PATH, because both provide `cardano-cli`. They remain a package output.
@@ -475,7 +485,7 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 1. **Inline datums are opt-in** (`txgen plan --inline-datums`, off by default). txflow's IR (`crates/txflow-core/src/ir.rs`) says "No datums. Unknown fields are rejected", although `specs/data-model.md` lists `datum`. When datums are off, the report lists `n_outputs_inline_datum` as not realized.
 2. **Metadata above 8,000 bytes moves into padding.** txflow's code caps metadata at 8,192 encoded bytes. Its `pad_bytes` padding is also auxiliary data (label 1023), so the transaction's size, and therefore its load, is unchanged; only the split between labels differs. This affects about 0.1% of transactions; the report counts them.
 3. **Padding targets are capped 80 bytes below `maxTxSize`.** txflow pads in 64-byte chunks, overshooting a target by up to 70 bytes (measured), so a mainnet target near 16,384 bytes would otherwise build an oversized transaction.
-4. **The one-hour schedule cap is patched** (D11 says ignore it): [patches/txflow/0001-Allow-schedule-offsets-up-to-30-days.patch](patches/txflow/0001-Allow-schedule-offsets-up-to-30-days.patch) raises `MAX_OFFSET_MS` to 30 days and passes txflow's own CI checks (fmt, clippy `-D warnings`, 209 tests). It is a candidate upstream PR. `MAX_SENDS` (200,000) is kept: raising it to 10 million made txflow's cap test allocate every send, and 200,000 already covers runs of up to 200,000 transactions.
+4. **The one-hour schedule cap is patched** (D11 says ignore it): [patches/txflow/0001-Allow-schedule-offsets-up-to-30-days.patch](../patches/txflow/0001-Allow-schedule-offsets-up-to-30-days.patch) raises `MAX_OFFSET_MS` to 30 days and passes txflow's own CI checks (fmt, clippy `-D warnings`, 209 tests). It is a candidate upstream PR. `MAX_SENDS` (200,000) is kept: raising it to 10 million made txflow's cap test allocate every send, and 200,000 already covers runs of up to 200,000 transactions.
 
 **Rejected alternative for (2) and (4).** Patching txflow for every limit. The metadata cap has a lossless planner-side workaround, so a patch would add upstream surface for no fidelity gain. The schedule cap has no planner-side workaround short of splitting runs into one-hour specs.
 
@@ -486,7 +496,7 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 
 **Decision (Brian).**
 - **Submodule.** txflow is vendored as a git submodule at `vendor/txflow` (<https://github.com/input-output-hk/txflow>), first pinned at `5c0b0c2632ee98afe50ad79dc130b5ff3727e273` (2026-11-05, "Spec: reference scripts on outputs"). Moving the pin is its own commit, with the reason.
-- **Patches.** Any change to txflow is a patch in `patches/txflow/NNNN-*.patch` (written with `git format-patch`), applied to the submodule's working tree by [scripts/apply-txflow-patches.sh](scripts/apply-txflow-patches.sh). Already-applied patches are skipped and a conflict stops the script, so it is safe to rerun. Format-patch files can later become commits on a branch for an upstream PR.
+- **Patches.** Any change to txflow is a patch in `patches/txflow/NNNN-*.patch` (written with `git format-patch`), applied to the submodule's working tree by [scripts/apply-txflow-patches.sh](../scripts/apply-txflow-patches.sh). Already-applied patches are skipped and a conflict stops the script, so it is safe to rerun. Format-patch files can later become commits on a branch for an upstream PR.
 - **Rust tools.** The dev shell gains `rustc`, `cargo`, `rustfmt`, `clippy` and `rust-analyzer` from nixpkgs (🤖 proposal).
 
 **Rationale.** A submodule pins the exact txflow revision our plans target (D11) and makes its sources, tests and CLI available locally. Patches keep our changes visible, reviewable and ready to upstream, rather than buried in a fork.
@@ -556,7 +566,7 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 - each layer is a log-scale Ornstein–Uhlenbeck multiplier given as a `timescale_s` and a typical ×/÷ `factor` (4 layers: 1 h, 4 h, 2 days, 10 days);
 - `episodes` is empty by default. Mainnet's epoch 660 burst is reported only as a commented-out opt-in stress scenario.
 
-The spec is a hand-editable YAML file (`timing_schema_version: 1`). [sql/timing.sql.in](sql/timing.sql.in) computes every parameter, and [scripts/extract-timing.sh](scripts/extract-timing.sh) writes the YAML with the rendered SQL embedded (D3). The first fit is [data/poc/timing.yaml](data/poc/timing.yaml).
+The spec is a hand-editable YAML file (`timing_schema_version: 1`). [sql/timing.sql.in](../sql/timing.sql.in) computes every parameter, and [scripts/extract-timing.sh](../scripts/extract-timing.sh) writes the YAML with the rendered SQL embedded (D3). The first fit is [data/poc/timing.yaml](../data/poc/timing.yaml).
 
 **Rationale.** Brian: a user can hand-write a shape table to study a particular workload, and should be able to do the same for timing without deep statistical machinery. The use is load testing on a public testnet, so coarse representativeness suffices. Scaling load is one edit (`mean_rate`), and plain Poisson is a special case.
 

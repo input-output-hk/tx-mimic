@@ -1,4 +1,4 @@
-"""Write a Plutus-weighted copy of a transaction-shape table (design-history.md D29).
+"""Write a Plutus-weighted copy of a transaction-shape table (design/design-history.md D29).
 
 Usage: python3 -I scripts/reweight_shape.py MODE SOURCE_DIR PPARAMS OUT_DIR
 

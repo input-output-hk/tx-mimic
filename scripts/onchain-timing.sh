@@ -11,7 +11,7 @@
 # run submitted without run-batch.sh, set T0_UTC to that line's timestamp
 # (e.g. T0_UTC=2026-11-23T23:56:36.805Z). Writes RUN_DIR/onchain-inclusion.tsv
 # and RUN_DIR/onchain-blocks.tsv (plus the rendered .sql next to each), then
-# prints the comparison from analysis/compare_onchain_timing.py.
+# prints the comparison from scripts/compare_onchain_timing.py.
 #
 # Read-only. It refuses to run unless PGOPTIONS makes the session read-only.
 #
@@ -64,8 +64,8 @@ main() {
 
   # The mainnet block series, if extracted, is the reference for gaps between blocks.
   local mainnet=()
-  [[ -f "$repo_root/analysis/data/blocks_596_668.tsv.gz" ]] && mainnet=("$repo_root/analysis/data/blocks_596_668.tsv.gz")
-  python3 -I "$repo_root/analysis/compare_onchain_timing.py" "$t0" "$subs" "$incl" "$blocks" "${mainnet[@]}"
+  [[ -f "$repo_root/design/analysis/data/blocks_596_668.tsv.gz" ]] && mainnet=("$repo_root/design/analysis/data/blocks_596_668.tsv.gz")
+  python3 -I "$repo_root/scripts/compare_onchain_timing.py" "$t0" "$subs" "$incl" "$blocks" "${mainnet[@]}"
 }
 
 main "$@"

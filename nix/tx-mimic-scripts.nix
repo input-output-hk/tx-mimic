@@ -1,6 +1,6 @@
-# The batch workflow as installed commands (design-history.md D25):
-# share/tx-mimic holds scripts/, sql/, the two on-chain comparisons from
-# analysis/, data/ (the proof-of-concept inputs, their Plutus-weighted
+# The batch workflow as installed commands (design/design-history.md D25):
+# share/tx-mimic holds scripts/ (with the two on-chain comparisons), sql/,
+# data/ (the proof-of-concept inputs, their Plutus-weighted
 # variants (D29) and Musashi's protocol parameters) and Musashi's Shelley
 # genesis (its systemStart, for slot times in the run report; D26), laid out
 # as in the repository, so the scripts find them relative to themselves.
@@ -32,7 +32,7 @@
 let
   share = runCommand "tx-mimic-share" { } ''
     d=$out/share/tx-mimic
-    mkdir -p $d/data $d/analysis $d/nix/musashi
+    mkdir -p $d/data $d/nix/musashi
     cp -r ${../scripts} $d/scripts
     cp -r ${../sql} $d/sql
     cp -r ${../data/poc} $d/data/poc
@@ -40,7 +40,6 @@ let
     cp -r ${../data/plutus-squared} $d/data/plutus-squared
     cp ${../data/musashi-pparams.json} $d/data/musashi-pparams.json
     cp ${../nix/musashi/shelley-genesis.json} $d/nix/musashi/shelley-genesis.json
-    cp ${../analysis/compare_onchain_timing.py} ${../analysis/compare_onchain_shape.py} $d/analysis/
   '';
 
   runtimeInputs = [
@@ -53,7 +52,7 @@ let
     util-linux # flock (submit-manifest.sh, SUBMITTER=cli)
     yq-go # yq, reading the plan's release schedule (submit-manifest.sh, SUBMITTER=cli)
     (python3.withPackages (ps: [
-      ps.numpy # analysis/compare_onchain_*.py
+      ps.numpy # scripts/compare_onchain_*.py
       ps.pandas
     ]))
     postgresql # psql, for the optional onchain-timing and onchain-shape against db-sync

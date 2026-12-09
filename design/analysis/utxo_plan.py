@@ -24,7 +24,7 @@
 #              script input takes its tokens from it instead of needing a token input
 # Reference inputs are read-only and never consumed, so they are excluded here.
 #
-# Usage: python3 -I analysis/utxo_plan.py data/poc/tx_shape.tsv.gz
+# Usage: python3 -I design/analysis/utxo_plan.py data/poc/tx_shape.tsv.gz
 # Exploratory discovery code (❓🤖 SCRUTINY); results in journal/2026-11.md (2026-11-23).
 
 import sys, collections, numpy as np, pandas as pd

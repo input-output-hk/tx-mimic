@@ -1,6 +1,6 @@
 -- timing — parameters of the layered arrival-rate model for tx-mimic (timing schema version 1)
 --
--- Model (design-history.md D10): arrivals are Poisson with rate
+-- Model (design/design-history.md D10): arrivals are Poisson with rate
 --   rate(t) = mean_rate × diurnal(t) × Π_k exp(OU_k(t))
 --   diurnal(t) = 1 + amplitude × cos(2π (hour_utc(t) − peak_hour_utc) / 24)
 -- where each OU_k is an Ornstein–Uhlenbeck process in log-rate with timescale
@@ -28,7 +28,7 @@
 --   5. σ_k is multiplied by sigma_calibration = 1.7. The band-pass estimate
 --      understates each layer's effect on burstiness; 1.7 was chosen by
 --      simulation so that the generated Fano factors match mainnet within about
---      15% from 5 minutes to 1 week (journal/2026-11.md, 2026-11-23).
+--      15% from 5 minutes to 1 week (design/journal/2026-11.md, 2026-11-23).
 --      ❓🤖 SCRUTINY: single-run, LLM-assisted calibration.
 --   6. For each excluded epoch, its mean rate ÷ mean_rate, reported as a
 --      candidate opt-in episode multiplier.

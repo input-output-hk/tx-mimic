@@ -8,14 +8,14 @@ All scripts read a per-block series exported from cardano-db-sync:
 
 ```bash
 source dbsync.env
-bash analysis/extract-blocks.sh            # epochs 596..668 -> analysis/data/blocks_596_668.tsv.gz
+bash design/analysis/extract-blocks.sh            # epochs 596..668 -> design/analysis/data/blocks_596_668.tsv.gz
 ```
 
-`analysis/data/` is git-ignored: the 73-epoch export is about 13.7 MB. The exact query is written beside it as a `.sql` file. Mainnet time is computed as Shelley slot time: slot 4,492,800 = Unix 1,596,059,091, with 1-second slots.
+`design/analysis/data/` is git-ignored: the 73-epoch export is about 13.7 MB. The exact query is written beside it as a `.sql` file. Mainnet time is computed as Shelley slot time: slot 4,492,800 = Unix 1,596,059,091, with 1-second slots.
 
 ## Scripts
 
-Run each with `python3 -I analysis/<script> analysis/data/blocks_596_668.tsv.gz`. Simulating scripts use `numpy.random.default_rng(1)`.
+Run each with `python3 -I design/analysis/<script> design/analysis/data/blocks_596_668.tsv.gz`. Simulating scripts use `numpy.random.default_rng(1)`.
 
 | Script | Question | Journal table |
 |---|---|---|
@@ -31,7 +31,7 @@ Runtimes are about 10–25 s each.
 
 ## On-chain shape of a run
 
-[compare_onchain_shape.py](compare_onchain_shape.py) compares a run's transactions, as db-sync recorded them on chain, with the shape table (weighted). It is called by [scripts/onchain-shape.sh](../scripts/onchain-shape.sh), which renders [sql/onchain_shape.sql.in](../sql/onchain_shape.sql.in) from a txflow manifest:
+[compare_onchain_shape.py](../../scripts/compare_onchain_shape.py) compares a run's transactions, as db-sync recorded them on chain, with the shape table (weighted). It is called by [scripts/onchain-shape.sh](../../scripts/onchain-shape.sh), which renders [sql/onchain_shape.sql.in](../../sql/onchain_shape.sql.in) from a txflow manifest:
 
 ```bash
 source musashi-dbsync.env
@@ -42,7 +42,7 @@ The first comparison (`batch-20261123b`, 2026-11-24) is in [journal/2026-11.md](
 
 ## On-chain timing of a run
 
-[compare_onchain_timing.py](compare_onchain_timing.py) follows a run's workload transactions through three timestamps: scheduled (the plan), submitted (`log/submissions.tsv`) and included (block time from db-sync). It reports the delays between them; the dispersion, autocorrelation and correlation of the count series at 10 s, 1 min and 5 min; and the gaps between blocks, against mainnet's when `analysis/data/blocks_596_668.tsv.gz` has been extracted. A fourth series, "next block", puts each transaction in the first block after its scheduled time; it shows how much clumping block production alone would cause. It is called by [scripts/onchain-timing.sh](../scripts/onchain-timing.sh), which renders [sql/onchain_inclusion.sql.in](../sql/onchain_inclusion.sql.in) and [sql/onchain_blocks.sql.in](../sql/onchain_blocks.sql.in):
+[compare_onchain_timing.py](../../scripts/compare_onchain_timing.py) follows a run's workload transactions through three timestamps: scheduled (the plan), submitted (`log/submissions.tsv`) and included (block time from db-sync). It reports the delays between them; the dispersion, autocorrelation and correlation of the count series at 10 s, 1 min and 5 min; and the gaps between blocks, against mainnet's when `design/analysis/data/blocks_596_668.tsv.gz` has been extracted. A fourth series, "next block", puts each transaction in the first block after its scheduled time; it shows how much clumping block production alone would cause. It is called by [scripts/onchain-timing.sh](../../scripts/onchain-timing.sh), which renders [sql/onchain_inclusion.sql.in](../../sql/onchain_inclusion.sql.in) and [sql/onchain_blocks.sql.in](../../sql/onchain_blocks.sql.in):
 
 ```bash
 source musashi-dbsync.env

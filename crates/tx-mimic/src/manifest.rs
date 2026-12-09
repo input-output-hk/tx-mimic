@@ -1,6 +1,6 @@
 //! Reading a txflow manifest (txflow's specs/data-model.md § Manifest):
 //! built sizes of the workload transactions and, from their CBOR, the bytes
-//! that txflow's mandatory attribution adds (design-history.md D18).
+//! that txflow's mandatory attribution adds (design/design-history.md D18).
 //!
 //! txflow tags every experiment transaction with a CIP-20 message under
 //! metadata label 674 (`txflow/1 cli`, the spec hash, the run ID and index).

@@ -1,5 +1,5 @@
 //! `tx-mimic`: plan mainnet-like transaction workloads as txflow experiment specs
-//! (design-history.md D13, D24) and check their fidelity (D18).
+//! (design/design-history.md D13, D24) and check their fidelity (D18).
 
 mod fidelity;
 mod fixed;

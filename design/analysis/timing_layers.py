@@ -2,8 +2,8 @@
 # log-OU layers [x episode]; fits layer sigmas by band-pass and calibrates their scale
 # (source of the 1.7 constant in sql/timing.sql.in).
 #
-# Usage (from the repository root; input from analysis/extract-blocks.sh):
-#   python3 -I analysis/timing_layers.py analysis/data/blocks_596_668.tsv.gz
+# Usage (from the repository root; input from design/analysis/extract-blocks.sh):
+#   python3 -I design/analysis/timing_layers.py design/analysis/data/blocks_596_668.tsv.gz
 #
 # Exploratory discovery code (❓🤖 SCRUTINY); results and interpretation are in
 # journal/2026-11.md (2026-11-23). Seeded (numpy default_rng(1)) where it simulates.

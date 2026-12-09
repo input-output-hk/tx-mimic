@@ -12,7 +12,7 @@
 # `cardano-cli dijkstra transaction submit` for smoke tests. Note that
 # `cardano-cli latest` is Conway; Musashi (Dijkstra era) needs `dijkstra`.
 #
-# THE LATEST WEEKLY RELEASE (design-history.md D25, superseding D17's rule of
+# THE LATEST WEEKLY RELEASE (design/design-history.md D25, superseding D17's rule of
 # following the Operations Book's recommended week). The pin moves with
 # `bash scripts/bump-musashi-node.sh`, which picks the newest rc-YYYYwNN
 # release, refuses one below Musashi's `MinNodeVersion`

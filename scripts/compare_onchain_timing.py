@@ -1,11 +1,11 @@
 """Compare a run's planned, submitted and on-chain timing (scripts/onchain-timing.sh).
 
-Usage: python3 -I analysis/compare_onchain_timing.py T0_UTC SUBMISSIONS.tsv INCLUSION.tsv BLOCKS.tsv [MAINNET_BLOCKS.tsv.gz]
+Usage: python3 -I scripts/compare_onchain_timing.py T0_UTC SUBMISSIONS.tsv INCLUSION.tsv BLOCKS.tsv [MAINNET_BLOCKS.tsv.gz]
 
 T0_UTC is the submitter's time 0 (the "schedule started at" line). SUBMISSIONS
 is the run's log/submissions.tsv (offsets in ms from time 0); INCLUSION and
 BLOCKS are the db-sync extracts. MAINNET_BLOCKS, optional, is the per-block
-series from analysis/extract-blocks.sh, used only for the block-gap reference.
+series from design/analysis/extract-blocks.sh, used only for the block-gap reference.
 
 Only workload transactions (names starting with `t`) are compared. Four series
 of the same transactions: scheduled (the plan's release times), submitted (when

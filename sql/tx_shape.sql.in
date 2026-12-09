@@ -2,7 +2,7 @@
 --
 -- One row per sampled valid mainnet transaction, with 20 columns of integer
 -- characteristics in native units (bytes, execution units, counts). This is
--- design level B (design-history.md D6): per-transaction aggregates only, with
+-- design level B (design/design-history.md D6): per-transaction aggregates only, with
 -- no auxiliary tables and no script identities. Schema version 2 (D12) keeps only
 -- what the txflow graph IR can express (D11): it drops required signers,
 -- withdrawals and Plutus versions (their execution units stay in exunits_*), and
@@ -15,7 +15,7 @@
 --   @EPOCH_FIRST@  first epoch of the window (inclusive)
 --   @EPOCH_LAST@   last epoch of the window (inclusive)
 --   @EXCLUDE_EPOCHS@  comma-separated epochs to leave out of the window, or
---                  NULL for none (design-history.md D9: epoch 660)
+--                  NULL for none (design/design-history.md D9: epoch 660)
 --
 -- Sampling (D8): every valid transaction in the window is ranked by
 -- md5(seed || hex tx hash), and the lowest @SAMPLE_SIZE@ are kept. The result

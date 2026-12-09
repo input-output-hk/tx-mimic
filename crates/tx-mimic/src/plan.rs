@@ -1,4 +1,4 @@
-//! UTxO plan (design-history.md D13, D14, D20, D22): transactions whose inputs
+//! UTxO plan (design/design-history.md D13, D14, D20, D22): transactions whose inputs
 //! come from earlier outputs or from pre-run funding sources, native assets
 //! carried and minted as the shape table says, lovelace values worked out
 //! backwards, a setup phase that mints the token supply the workload needs and
@@ -248,7 +248,7 @@ pub struct Burner {
 
 /// The burner under Musashi's Plutus V3 cost model (protocol version 12),
 /// measured 2026-11-23 with txflow's `Calibration::predict` and checked
-/// against `Calibration::run` (journal/2026-11.md). Re-measured 2026-12-04
+/// against `Calibration::run` (design/journal/2026-11.md). Re-measured 2026-12-04
 /// under the respun Musashi's Plutus V3 cost model (its Conway genesis, 251
 /// entries) at protocol versions 11 and 12, with txflow v0.4.0: identical.
 /// Re-measure when the cost model changes; txflow evaluates every run anyway,
@@ -576,7 +576,7 @@ fn distinct_policies(n_policies: usize, hs: &[Holding]) -> i64 {
 /// as planned).
 ///
 /// Calibrated 2026-11-23 against transactions that txflow `materialise` built
-/// unpadded (txflow at 5c0b0c2; journal/2026-11.md). ADA-only terms
+/// unpadded (txflow at 5c0b0c2; design/journal/2026-11.md). ADA-only terms
 /// (106 transactions): `227.1 + 36.1 in + 39.0 out + 6.2 validity + 1.011 md +
 /// 5.9 [md > 0]`, every residual within 2.6 bytes. Asset terms (3,000
 /// transactions, 1,726 with assets): per output 14.2 bytes per entry and 30.6

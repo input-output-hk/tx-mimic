@@ -21,8 +21,8 @@ __pycache__/
 # Partial output left by an interrupted scripts/extract-tx-shape.sh run.
 .tx_shape.*.tsv
 
-# Per-block exports for the timing analyses (analysis/extract-blocks.sh); ~14 MB, regenerable.
-analysis/data/
+# Per-block exports for the timing analyses (design/analysis/extract-blocks.sh); ~14 MB, regenerable.
+design/analysis/data/
 
 # Plans written by the README's example `tx-mimic plan ... --out run.yaml` (regenerable).
 /run.yaml
@@ -41,10 +41,10 @@ musashi.socket
 /runs/
 /tmp/
 
-# Rust build output of spikes (spikes/*/target).
-/spikes/*/target/
+# Rust build output of spikes (design/spikes/*/target).
+/design/spikes/*/target/
 
-# Rust build output (cargo, design-history.md D24).
+# Rust build output (cargo, design/design-history.md D24).
 /target/
 /target-host/
 

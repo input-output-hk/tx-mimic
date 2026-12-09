@@ -1,4 +1,4 @@
-# tx-mimic's own Rust code (design-history.md D24). txflow is built
+# tx-mimic's own Rust code (design/design-history.md D24). txflow is built
 # separately, at the release pinned in nix/txflow.json (scripts/txflow.sh; D27).
 [workspace]
 resolver = "2"

@@ -1,4 +1,4 @@
-//! Render a [`Plan`] as a txflow experiment spec (design-history.md D11):
+//! Render a [`Plan`] as a txflow experiment spec (design/design-history.md D11):
 //! txflow's graph-IR syntax and semantics (specs/data-model.md, format
 //! `version: 0`), with explicit `sources`, `txs` and a per-transaction
 //! `schedule`. txflow's own limits (one-hour offsets, 8 KB metadata, …) are

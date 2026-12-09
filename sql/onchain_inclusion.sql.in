@@ -3,7 +3,7 @@
 -- One row per transaction of a txflow manifest that db-sync has indexed: its id,
 -- block number, slot and block time. With the run's submission log, this gives
 -- each transaction's path from scheduled time to submission to inclusion
--- (scripts/onchain-timing.sh, analysis/compare_onchain_timing.py).
+-- (scripts/onchain-timing.sh, scripts/compare_onchain_timing.py).
 -- Written for the Musashi db-sync (schema_version 16.61, checked 2026-11-24);
 -- it uses only long-standing db-sync tables (tx, block).
 --

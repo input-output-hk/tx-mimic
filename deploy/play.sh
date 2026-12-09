@@ -8,7 +8,7 @@
 #
 # `--replace` removes whatever already holds the pod's names, so the script
 # first refuses if a container outside this pod is named tx-mimic,
-# tx-mimic-node or tx-mimic-toolbox (lessons-learned.md, 2026-11-25: it
+# tx-mimic-node or tx-mimic-toolbox (design/lessons-learned.md, 2026-11-25: it
 # once removed the agent's own container, then named leios-txgen).
 
 set -euo pipefail

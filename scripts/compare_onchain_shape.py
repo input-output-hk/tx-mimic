@@ -1,11 +1,11 @@
 """Compare a run's on-chain shape (scripts/onchain-shape.sh) with the shape table.
 
-Usage: python3 -I analysis/compare_onchain_shape.py ONCHAIN.tsv SHAPE_TABLE.tsv.gz
+Usage: python3 -I scripts/compare_onchain_shape.py ONCHAIN.tsv SHAPE_TABLE.tsv.gz
 
 Shape-table rows are weighted by their `weight` column. Prints one line per
 statistic: mainnet (weighted), on chain. Known, accepted differences for txflow
 runs: sizes about 75 bytes larger and metadata on every transaction (txflow's
-attribution metadata, design-history.md D18); one script input per Plutus
+attribution metadata, design/design-history.md D18); one script input per Plutus
 transaction (D22); the input count includes the burner's fuel input.
 """
 

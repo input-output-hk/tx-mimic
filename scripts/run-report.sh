@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# A run's timing report from its own logs, without db-sync (design-history.md
+# A run's timing report from its own logs, without db-sync (design/design-history.md
 # D26): send lag and late sends, inclusion latency from the on-chain slots
 # txflow logged, the mempool's fill and census, overall and by 5-minute window.
 # run-batch.sh writes it at the end of every run; this reruns it, for example

@@ -1,4 +1,4 @@
-//! The transaction-shape table (design-history.md D6, D12; schema version 2).
+//! The transaction-shape table (design/design-history.md D6, D12; schema version 2).
 //!
 //! One row per transaction shape, integer columns in native units, sampled
 //! whole (rows, not marginals) with probability proportional to `weight`.

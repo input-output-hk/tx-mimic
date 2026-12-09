@@ -1,4 +1,4 @@
-//! The timing spec (design-history.md D10; timing schema version 1) and
+//! The timing spec (design/design-history.md D10; timing schema version 1) and
 //! arrival times drawn from it.
 //!
 //! Arrivals are Poisson with rate

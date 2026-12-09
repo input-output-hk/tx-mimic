@@ -1,4 +1,4 @@
-# tx-mimic, the workload planner (crates/tx-mimic; design-history.md D24), with its
+# tx-mimic, the workload planner (crates/tx-mimic; design/design-history.md D24), with its
 # tests, which read the proof-of-concept table in data/poc and the protocol
 # parameters snapshot data/musashi-pparams.json.
 {

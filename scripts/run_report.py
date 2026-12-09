@@ -1,4 +1,4 @@
-"""A run's timing report from its own logs, without db-sync (design-history.md D26).
+"""A run's timing report from its own logs, without db-sync (design/design-history.md D26).
 
 Usage: python3 -I scripts/run_report.py RUN_DIR SYSTEM_START [--late-ms N] [--summary]
 

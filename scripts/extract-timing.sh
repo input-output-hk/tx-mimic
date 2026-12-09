@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Fit the layered arrival-rate model (design-history.md D10) from cardano-db-sync
+# Fit the layered arrival-rate model (design/design-history.md D10) from cardano-db-sync
 # and write it as a hand-editable YAML timing spec with embedded provenance.
 #
 # Usage (from the repository root, with dbsync.env sourced):
