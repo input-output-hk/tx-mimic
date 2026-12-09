@@ -96,3 +96,11 @@ Two images run together in one Podman pod: the Musashi node, with its chain data
 Runs always use the node's current protocol parameters, so a change never makes a run invalid. But `run-batch` compares them with the snapshot packaged in [data/musashi-pparams.json](data/musashi-pparams.json), and when they differ it says so:
 - `protocol parameters differ from the packaged snapshot: …` — the run goes on. Refresh the snapshot (`cardano-cli dijkstra query protocol-parameters --testnet-magic 164 --out-file data/musashi-pparams.json`, or from the pod `podman exec tx-mimic-toolbox cardano-cli dijkstra query protocol-parameters --testnet-magic 164 > data/musashi-pparams.json`), commit it, and rebuild the image.
 - `the planner's built-in protocol parameters are out of date …` — the run stops, because a fee, size or execution-unit parameter that tx-mimic's planner has built in changed. Report it to the repository's maintainers; `ALLOW_PPARAMS_DRIFT=1` runs anyway, with the planner's estimates off ([README.md](README.md), Protocol parameters).
+
+## Plutus-heavy runs
+
+`WORKLOAD=plutus-squared` samples the same mainnet transactions, weighted toward heavy Plutus execution, to load endorser blocks by execution rather than by size ([README.md](README.md), Workloads). It usually fails the fidelity check by a small, known margin, so allow that. For example, the 20-minute run that filled most endorser blocks to their steps limit on 2026-12-08 (about 8,800 tADA in fees, and about 52,600 tADA in the wallet while it runs):
+```bash
+podman exec -it -e WORKLOAD=plutus-squared -e COUNT=8000 -e DURATION=20m -e WAIT_FOR_QUIET=1 -e ALLOW_FIDELITY_FAIL=1 -e MAX_FEES_TADA=9800 tx-mimic-toolbox run-batch plutus-sat
+```
+A run's sends last about 25 minutes longer than its `DURATION` (start delay, setup and clean-up), and the gate currently counts only part of that, so keep runs to 80 minutes or less in John's 115-minute quiet windows ([README.md](README.md), Quiet windows).
