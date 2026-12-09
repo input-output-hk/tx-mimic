@@ -190,7 +190,9 @@ fn episode_series(eps: &[Episode], dur_ms: i64, starts: &[i64], g: &mut Gen) -> 
     let mut acc = vec![1.0; starts.len()];
     for e in eps {
         let ep_ms = e.duration_s * 1000.0;
-        let k = g.poisson(e.per_year * dur_ms as f64 / YEAR_MS);
+        // onsets fall anywhere in [0, dur + ep): an episode overlaps the run
+        // if it starts up to its own length before the run does
+        let k = g.poisson(e.per_year * (dur_ms as f64 + ep_ms) / YEAR_MS);
         let onsets = uniforms(k, dur_ms as f64 + ep_ms, g);
         for (v, &s) in acc.iter_mut().zip(starts) {
             let inside = onsets.iter().any(|&o| {

@@ -638,3 +638,70 @@ fn grades_the_realized_columns_of_a_sampled_plan_as_exact() {
         Grade::NotRealized
     );
 }
+
+/// SHA-256 of the Plutus V3 cost model (compact JSON) `MUSASHI_BURNER` was
+/// measured under.
+const MUSASHI_PLUTUS_V3_COST_MODEL_SHA256: &str =
+    "6b74a19b00bcca178a4c723c0ce871d41fc5c5a417d738798faea60930961b4e";
+
+/// The planner's built-in protocol parameters agree with the packaged
+/// snapshot (data/musashi-pparams.json). run-batch compares the node with the
+/// snapshot; this ties the snapshot to the code, so refreshing it after a
+/// change fails here until `PlanConfig::default` (and, for a new cost model,
+/// `MUSASHI_BURNER`) is updated.
+#[test]
+fn built_in_protocol_parameters_match_the_packaged_snapshot() {
+    use sha2::{Digest, Sha256};
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../data/musashi-pparams.json"
+    );
+    let pp: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let int = |k: &str| pp[k].as_i64().unwrap_or_else(|| panic!("{k}"));
+    let num = |v: &serde_json::Value| v.as_f64().unwrap();
+    let ratio = |r: Ratio| r.num as f64 / r.den as f64;
+    let close = |a: f64, b: f64| (a - b).abs() <= 1e-12 * a.abs().max(b.abs());
+    let c = PlanConfig::default();
+    assert_eq!(c.min_fee_a, int("txFeePerByte"));
+    assert_eq!(c.min_fee_b, int("txFeeFixed"));
+    assert_eq!(c.max_tx_size, int("maxTxSize"));
+    assert_eq!(c.fee_upper_bound, c.min_fee_a * c.max_tx_size + c.min_fee_b);
+    assert_eq!(c.coins_per_utxo_byte, int("utxoCostPerByte"));
+    assert_eq!(c.collateral_percentage, int("collateralPercentage"));
+    assert_eq!(
+        c.max_tx_steps,
+        num(&pp["maxTxExecutionUnits"]["steps"]) as i64
+    );
+    assert_eq!(
+        c.max_tx_mem,
+        num(&pp["maxTxExecutionUnits"]["memory"]) as i64
+    );
+    assert!(close(
+        ratio(c.price_steps),
+        num(&pp["executionUnitPrices"]["priceSteps"])
+    ));
+    assert!(close(
+        ratio(c.price_mem),
+        num(&pp["executionUnitPrices"]["priceMemory"])
+    ));
+    assert!(close(
+        ratio(c.ref_script_cost_per_byte),
+        num(&pp["minFeeRefScriptCostPerByte"])
+    ));
+    assert_eq!(c.ref_script_stride, int("refScriptCostStride"));
+    assert!(close(
+        ratio(c.ref_script_multiplier),
+        num(&pp["refScriptCostMultiplier"])
+    ));
+    assert_eq!(c.max_ref_script_bytes_per_tx, int("maxRefScriptSizePerTx"));
+    let cm = serde_json::to_string(&pp["costModels"]["PlutusV3"]).unwrap();
+    let sha: String = Sha256::digest(cm.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(
+        sha, MUSASHI_PLUTUS_V3_COST_MODEL_SHA256,
+        "the Plutus V3 cost model changed: re-measure MUSASHI_BURNER"
+    );
+}

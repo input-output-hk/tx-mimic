@@ -253,6 +253,11 @@ pub struct Burner {
 /// entries) at protocol versions 11 and 12, with txflow v0.4.0: identical.
 /// Re-measure when the cost model changes; txflow evaluates every run anyway,
 /// so a stale calibration costs fidelity, not validity.
+///
+/// Measured under Musashi's Plutus V3 cost model; the test
+/// `built_in_protocol_parameters_match_the_packaged_snapshot` pins that model's
+/// hash, so a new cost model in the snapshot fails it until these are measured
+/// again.
 pub const MUSASHI_BURNER: Burner = Burner {
     base_steps: 7_576_215,
     base_mem: 38_164,
@@ -499,6 +504,22 @@ pub struct Plan {
     pub stats: PlanStats,
 }
 
+impl Plan {
+    /// The last release in the schedule, in ms from its start (setup and pool
+    /// transactions release at 0): the end of the workload or of the last
+    /// clean-up level, whichever is later.
+    pub fn schedule_end_ms(&self) -> i64 {
+        let last_tx = self
+            .txs
+            .iter()
+            .map(|t| self.setup_lead_ms + t.time_ms)
+            .max()
+            .unwrap_or(0);
+        let last_cleanup = self.cleanup.iter().map(|c| c.time_ms).max().unwrap_or(0);
+        last_tx.max(last_cleanup)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct PlanStats {
     pub txs: usize,
@@ -537,6 +558,10 @@ pub struct PlanStats {
     pub pool_datum_outputs: usize,
     /// rows whose reference-script bytes exceeded what the pool scripts can sum to
     pub ref_scripts_clipped: usize,
+    /// lovelace txflow funds to the burner script, one fuel output per script
+    /// transaction (its minimum ADA plus the execution fee it pays); recovered
+    /// only when that transaction runs
+    pub fuel_lovelace: i64,
 }
 
 fn distinct_policies(n_policies: usize, hs: &[Holding]) -> i64 {
@@ -1430,6 +1455,10 @@ pub fn plan_workload(cfg: &PlanConfig, dur_ms: i64, arrivals: Vec<(i64, ShapeRow
         pool_script_bytes: pool_out_bytes.values().sum(),
         pool_datum_outputs: n_datum_pool,
         ref_scripts_clipped: scripts.iter().filter(|s| s.clipped).count(),
+        fuel_lovelace: costs
+            .iter()
+            .map(|&c| fuel_min + execution_fee(cfg, c))
+            .sum(),
     };
     Plan {
         sources: source_values,

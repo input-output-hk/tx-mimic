@@ -22,7 +22,10 @@
 #   START_DELAY_SLOTS [300]  slots between the context's tip and the schedule's start;
 #                  it must cover the wallet query (about 2 min), plan and materialise
 #   MAX_FEES_TADA [9000]  abort before submitting if the manifest's fees reach this
-#                  (AGENTS.md: runs under 10,000 tADA unrecovered need no extra approval)
+#                  (AGENTS.md: runs under 10,000 tADA unrecovered need no extra approval).
+#                  The burner fuel txflow funds for script transactions is reported
+#                  beside the fees: it comes back as each script transaction runs, but
+#                  stays at the burner script for any that never does (stranded-fuel.sh)
 #   WORKLOAD [mainnet]  the packaged workload (D29): `mainnet` (data/poc/), or
 #                  `plutus-linear` or `plutus-squared` (data/plutus-*/: the same
 #                  mainnet rows, reweighted toward heavy Plutus execution)
@@ -47,8 +50,10 @@
 #   Quiet-network gate (step 0, before anything is planned; design-history.md D26):
 #   QUIET_WINDOWS ['']  other load's quiet periods, PERIOD@START-END in UTC (see
 #                  scripts/quiet_window.py); John's 4-hourly load on Musashi is
-#                  4h@02:05-04:00. The whole run (START_DELAY_SLOTS + DURATION +
-#                  LAG + QUIET_MARGIN [10m]) must fit inside one window
+#                  4h@02:05-04:00. The whole run must fit inside one window:
+#                  START_DELAY_SLOTS, then the schedule to its last release (the
+#                  setup lead, DURATION and the clean-up levels, from a trial plan),
+#                  then QUIET_MARGIN [10m] for the last transactions to be included
 #   MEMPOOL_MAX_PCT [25]  the node's mempool must be at most this full (one
 #                  `txflow mempool` sample); 100 turns the check off, and also
 #                  txflow replay's own refusal to start above 90% (--allow-full-mempool),
@@ -78,15 +83,16 @@
 #
 # Steps and their scripts:
 #   1. context      scripts/musashi-context.sh (era, tip, pparams, wallet UTxOs);
-#                   in Conway, refuse a run that would cross the epoch boundary;
 #                   compare the node's protocol parameters with the packaged snapshot
-#   2. plan         tx-mimic plan, with --start-hour-utc set to the schedule's start
+#   2. plan         tx-mimic plan, with --start-hour-utc set to the schedule's start;
+#                   in Conway, refuse a run that would cross the epoch boundary
 #   3. materialise  txflow materialise
 #   4. check        tx-mimic check --manifest (exit if fidelity fails), fee guard
 #   5. submit       scripts/submit-manifest.sh, or txflow fund + replay
 #   6. inclusion    scripts/check-inclusion.sh, repeated until every accepted
 #                   transaction is on chain (or SETTLE_TRIES [6] checks, 2 min apart)
-#   7. sweep        scripts/sweep-run.sh
+#   7. sweep        scripts/sweep-run.sh, then scripts/stranded-fuel.sh (burner fuel
+#                   left unspent, which the sweep cannot recover)
 #   8. summary      RUN_DIR/summary.txt, the facts the journal entry needs, and
 #                   RUN_DIR/report.txt from scripts/run_report.py (no db-sync)
 #
@@ -187,11 +193,18 @@ submit_with_txflow() {
   {
     printf 'name\ttx_id\tscheduled_ms\tfirst_ms\tlast_ms\tattempts\tresult\n'
     jq -r 'select(.event == "outcome") | [.tx, .tx_id, 0, 0, 0, .attempts, (if .outcome == "rejected" then "error: \(.reason)" else "ok" end)] | @tsv' "$log/fund-events.jsonl"
-    jq -r '.[] | [.tx, .tx_id, (.at_ms // 0), (.first_sent_ms // 0), (.last_sent_ms // 0), .attempts,
+    # A transaction never sent has no first_sent_ms: left empty, so the report
+    # counts it as unsent rather than as a send at time 0.
+    jq -r '.[] | [.tx, .tx_id, (.at_ms // 0), (.first_sent_ms // ""), (.last_sent_ms // ""), .attempts,
                   (if .outcome == "included" or (.causes | index("accepted")) then "ok"
                    else "error: \(.outcome) \(.causes | join(", ")) \(.reason // "")" end)] | @tsv' "$log/results.json"
   } > "$log/submissions.tsv"
-  (( rc == 0 )) || { echo "txflow replay failed (exit $rc); see $log/events.jsonl" >&2; exit "$rc"; }
+  if (( rc != 0 )); then
+    echo "txflow replay failed (exit $rc); see $log/events.jsonl. Funds are still at the run address:" \
+      "recover them with sweep-run $RUN_DIR (scripts/sweep-run.sh), and count unrecoverable burner fuel" \
+      "with stranded-fuel $RUN_DIR (scripts/stranded-fuel.sh)" >&2
+    exit "$rc"
+  fi
 }
 
 # 0b. Quiet-network gate: the whole run inside a quiet window of other load, and
@@ -204,7 +217,9 @@ quiet_gate() {
     if [[ "${DRY_RUN:-0}" == 1 ]]; then say "dry run, gate would refuse: $1"; return 0; fi
     echo "$1" >&2; exit 1
   }
-  needed=$(( START_DELAY_SLOTS + $(dur_s "$DURATION") + $(dur_s "$LAG") + $(dur_s "$QUIET_MARGIN") ))
+  # The schedule's real length (setup lead, workload, clean-up levels) comes
+  # from a trial plan; planning takes well under a second.
+  [[ -n "$QUIET_WINDOWS" ]] && needed=$(( START_DELAY_SLOTS + $(schedule_span_s) + $(dur_s "$QUIET_MARGIN") ))
   while :; do
     inwin=""
     if [[ -n "$QUIET_WINDOWS" ]]; then
@@ -243,17 +258,40 @@ quiet_gate() {
     break
   done
 }
-# Seconds in 1h, 10m, 300s or a bare number (tx-mimic's duration forms).
+# Whole seconds in a duration of tx-mimic's forms: an integer with an optional
+# unit ms, s, m, h or d (default seconds).
 dur_s() {
   local v="$1"
-  case "$v" in
-    *h) echo $(( ${v%h} * 3600 )) ;; *m) echo $(( ${v%m} * 60 )) ;; *s) echo "${v%s}" ;; *) echo "$v" ;;
+  [[ "$v" =~ ^([0-9]+)(ms|s|m|h|d)?$ ]] || { echo "bad duration '$v' (examples: 3600, 90m, 1h, 500ms)" >&2; exit 2; }
+  local n=$(( 10#${BASH_REMATCH[1]} ))
+  case "${BASH_REMATCH[2]}" in
+    ms) echo $(( (n + 999) / 1000 )) ;; m) echo $(( n * 60 )) ;; h) echo $(( n * 3600 )) ;; d) echo $(( n * 86400 )) ;; *) echo "$n" ;;
   esac
+}
+# Seconds from the schedule's start to its last release, rounded up: from the
+# plan report's schedule_end_ms (PLAN_REPORT), or from a trial plan with this
+# run's inputs and a start hour of now plus the start delay.
+schedule_span_s() {
+  local report="${1:-}" tmp="" hour
+  if [[ -z "$report" ]]; then
+    tmp="$(mktemp -d)"
+    hour="$(date -u -d "@$(( $(date -u +%s) + START_DELAY_SLOTS ))" +'%H %M' | awk '{printf "%.4f", $1 + $2 / 60}')"
+    "$TX_MIMIC" plan --shape "$SHAPE" --timing "$TIMING" --count "$COUNT" --duration "$DURATION" --seed "$SEED" \
+      --lag "$LAG" --start-hour-utc "$hour" "${EXTRA[@]}" --out "$tmp/plan.yaml" > /dev/null 2> "$tmp/err" ||
+      { echo "trial plan for the quiet-window gate failed:" >&2; cat "$tmp/err" >&2; rm -rf "$tmp"; exit 1; }
+    report="$tmp/plan.report.yaml"
+  fi
+  local ms; ms="$(awk '/^ *schedule_end_ms:/ { print $2 }' "$report")"
+  [[ -n "$tmp" ]] && rm -rf "$tmp"
+  [[ "$ms" =~ ^[0-9]+$ ]] || { echo "no schedule_end_ms in the plan report (tx-mimic too old?)" >&2; exit 1; }
+  echo $(( (ms + 999) / 1000 ))
 }
 
 # 0. Preflight: tools, socket, keys, a fresh run directory.
 tools=(cardano-cli jq awk python3)
 (( CHECKOUT )) && tools+=(cargo git)
+[[ "$SUBMITTER" == cli ]] && tools+=(yq flock)
+for d in "$DURATION" "$LAG" "$QUIET_MARGIN"; do dur_s "$d" > /dev/null; done   # exits on a bad duration
 for tool in "${tools[@]}"; do
   command -v "$tool" > /dev/null || { echo "$tool not on PATH (run inside nix develop)" >&2; exit 1; }
 done
@@ -294,20 +332,7 @@ t_start=$(( $(date -u -d "$SYSTEM_START" +%s) + start_slot ))
 START_HOUR="$(date -u -d "@$t_start" +'%H %M' | awk '{printf "%.4f", $1 + $2 / 60}')"
 (( $(date -u +%s) + 60 < t_start )) || { echo "the wallet query ate the start delay; raise START_DELAY_SLOTS" >&2; exit 1; }
 
-# Era guard. In Conway txflow encodes Conway transactions, which a Dijkstra
-# node rejects, and a hard fork takes effect only at an epoch boundary; so in
-# Conway the whole run (DURATION + LAG + QUIET_MARGIN from the start slot) must
-# end before the current epoch does, unless ALLOW_EPOCH_CROSSING=1 (when no hard
-# fork is due at that boundary).
 ERA="$(sed -n 's/^era: //p' "$RUN_DIR/musashi-context.yaml")"
-epoch_end_slot="$(sed -n 's/^# epoch_end_slot: //p' "$RUN_DIR/musashi-context.yaml")"
-if [[ "$ERA" == conway && "${ALLOW_EPOCH_CROSSING:-0}" != 1 ]]; then
-  run_end_slot=$(( start_slot + $(dur_s "$DURATION") + $(dur_s "$LAG") + $(dur_s "$QUIET_MARGIN") ))
-  if (( run_end_slot > epoch_end_slot )); then
-    msg="the network is in Conway and this run would end $(( (run_end_slot - epoch_end_slot) / 60 )) min after the epoch does ($(date -u -d "@$(( $(date -u -d "$SYSTEM_START" +%s) + epoch_end_slot ))" +%H:%MZ)), where a hard fork to Dijkstra may take effect; shorten it, wait for the next epoch, or set ALLOW_EPOCH_CROSSING=1"
-    if [[ "${DRY_RUN:-0}" == 1 ]]; then say "dry run, era guard would refuse: $msg"; else echo "$msg" >&2; exit 1; fi
-  fi
-fi
 say "era $ERA"
 
 # Protocol parameters. The run always uses the node's (the context step queried
@@ -349,6 +374,20 @@ PLAN_ONLY=()
 [[ "$SUBMITTER" == txflow ]] && PLAN_ONLY=(--via n2c)
 "$TX_MIMIC" plan "${INPUTS[@]}" "${PLAN_ONLY[@]}" --experiment "$EXPERIMENT" --out "$RUN_DIR/plan.yaml"
 
+# Era guard. In Conway txflow encodes Conway transactions, which a Dijkstra
+# node rejects, and a hard fork takes effect only at an epoch boundary; so in
+# Conway the whole schedule (to its last release, from the plan) and
+# QUIET_MARGIN must end before the current epoch does, unless
+# ALLOW_EPOCH_CROSSING=1 (when no hard fork is due at that boundary).
+epoch_end_slot="$(sed -n 's/^# epoch_end_slot: //p' "$RUN_DIR/musashi-context.yaml")"
+if [[ "$ERA" == conway && "${ALLOW_EPOCH_CROSSING:-0}" != 1 ]]; then
+  run_end_slot=$(( start_slot + $(schedule_span_s "$RUN_DIR/plan.report.yaml") + $(dur_s "$QUIET_MARGIN") ))
+  if (( run_end_slot > epoch_end_slot )); then
+    msg="the network is in Conway and this run would end $(( (run_end_slot - epoch_end_slot) / 60 )) min after the epoch does ($(date -u -d "@$(( $(date -u -d "$SYSTEM_START" +%s) + epoch_end_slot ))" +%H:%MZ)), where a hard fork to Dijkstra may take effect; shorten it, wait for the next epoch, or set ALLOW_EPOCH_CROSSING=1"
+    if [[ "${DRY_RUN:-0}" == 1 ]]; then say "dry run, era guard would refuse: $msg"; else echo "$msg" >&2; exit 1; fi
+  fi
+fi
+
 # 3. Materialise (the context names its pparams file relative to itself).
 say "materialise"
 (cd "$RUN_DIR" && "$TXFLOW" materialise --context musashi-context.yaml -o manifest.json plan.yaml)
@@ -367,7 +406,10 @@ FEES="$(jq '[.txs[].fee] | add' "$RUN_DIR/manifest.json")"
 N_TXS="$(jq '.txs | length' "$RUN_DIR/manifest.json")"
 awk -v f="$FEES" -v m="$MAX_FEES_TADA" 'BEGIN { exit !(f / 1e6 < m) }' || {
   echo "manifest fees $((FEES / 1000000)) tADA reach MAX_FEES_TADA=$MAX_FEES_TADA; not submitting" >&2; exit 1; }
-say "$N_TXS transactions, fees $((FEES / 1000000)) tADA; schedule starts at $(date -u -d "@$t_start" +%H:%M:%SZ)"
+FUEL="$(awk '/^ *burner_fuel_lovelace:/ { print $2 }' "$RUN_DIR/plan.report.yaml")"
+fuel_note=""
+(( ${FUEL:-0} > 0 )) && fuel_note=", plus $((FUEL / 1000000)) tADA of burner fuel (recovered as each script transaction runs; stranded for any that never does)"
+say "$N_TXS transactions, fees $((FEES / 1000000)) tADA$fuel_note; schedule starts at $(date -u -d "@$t_start" +%H:%M:%SZ)"
 
 [[ "${DRY_RUN:-0}" == 1 ]] && { say "dry run: stopping before submission"; exit 0; }
 
@@ -397,6 +439,10 @@ else
   say "sweep"
   bash "$REPO_ROOT/scripts/sweep-run.sh" "$RUN_DIR"
 fi
+if (( ${FUEL:-0} > 0 )); then
+  say "burner fuel left unspent"
+  bash "$REPO_ROOT/scripts/stranded-fuel.sh" "$RUN_DIR" > "$RUN_DIR/stranded-fuel.txt" || echo "stranded:   not checked (scripts/stranded-fuel.sh failed)" > "$RUN_DIR/stranded-fuel.txt"
+fi
 
 # 8. Summary.
 {
@@ -410,11 +456,13 @@ fi
   fi
   echo "fees:       $(awk -v f="$FEES" 'BEGIN { printf "%.6f", f / 1e6 }') tADA (manifest)"
   awk -F'\t' 'NR > 1 { n++; r[$7 ~ /^ok/ ? "accepted" : "rejected"]++; if ($6 > 1) re++ }
-              NR > 1 && $1 ~ /^t/ { d[++w] = $4 - $3 }
-              END { asort(d); printf "submitted:  %d; accepted %d, rejected %d, retried %d; workload start lag p50 %d ms, p99 %d ms, max %d ms\n",
-                    n, r["accepted"], r["rejected"], re, d[int(w * .5)], d[int(w * .99)], d[w] }' "$RUN_DIR/log/submissions.tsv"
+              NR > 1 && $1 ~ /^t/ && $4 != "" && $4 != 0 { d[++w] = $4 - $3 }
+              NR > 1 && $1 ~ /^t/ && ($4 == "" || $4 == 0) { u++ }
+              END { asort(d); printf "submitted:  %d; accepted %d, rejected %d, retried %d; workload start lag p50 %d ms, p99 %d ms, max %d ms%s\n",
+                    n, r["accepted"], r["rejected"], re, d[int((w - 1) * .5) + 1], d[int((w - 1) * .99) + 1], d[w], (u ? sprintf("; %d workload never sent", u) : "") }' "$RUN_DIR/log/submissions.tsv"
   echo "inclusion:  $(head -1 "$RUN_DIR/inclusion.txt"); accepted but not on chain: $missing"
   python3 -I "$REPO_ROOT/scripts/run_report.py" "$RUN_DIR" "$SYSTEM_START" --late-ms "$LATE_MS" --summary || echo "report:     failed (scripts/run_report.py)"
+  [[ -f "$RUN_DIR/stranded-fuel.txt" ]] && cat "$RUN_DIR/stranded-fuel.txt"
   if [[ -f "$RUN_DIR/sweep/sweep.tsv" ]]; then
     sweep_fees=0
     for f in "$RUN_DIR"/sweep/*.signed; do

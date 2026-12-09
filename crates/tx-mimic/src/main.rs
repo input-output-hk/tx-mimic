@@ -146,6 +146,12 @@ fn duration(s: &str) -> Result<i64, String> {
 
 /// Read the inputs and build the plan (pure apart from reading the files).
 fn build_plan(i: &Inputs) -> Result<(ShapeTable, Timing, Plan), String> {
+    if i.duration <= 0 && i.count > 0 {
+        return Err(format!(
+            "--duration must be positive to schedule {} transactions",
+            i.count
+        ));
+    }
     let table = ShapeTable::read(&i.shape)?;
     let timing = Timing::read(&i.timing)?;
     let (mut g_rows, mut g_times) = Gen::new(i.seed).split();

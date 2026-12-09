@@ -27,9 +27,11 @@
 //!   their target, overshoot, and excess of unpadded transactions over their
 //!   mainnet size.
 //!
-//! The check passes when no realized column or correlation is `off`, the
-//! timing passes, and (with a manifest) every padded transaction reaches its
-//! target.
+//! The check passes when no realized column or correlation is `off` and
+//! (with a manifest) every padded transaction reaches its target. The timing
+//! result is reported but does not decide the verdict (design-history.md
+//! D30): the planned arrivals and the reference band are draws from the same
+//! spec, so the comparison can only fail by chance (about 6% of plans).
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
@@ -172,7 +174,6 @@ impl Fidelity {
     pub fn passes(&self) -> bool {
         self.columns.iter().all(|c| c.grade != Grade::Off)
             && self.correlations.iter().all(|c| c.grade != Grade::Off)
-            && self.timing.pass
             && self
                 .built
                 .as_ref()
@@ -686,7 +687,11 @@ pub fn render(f: &Fidelity) -> String {
     }
     let t = &f.timing;
     out.push_str("  timing:  # Haar wavelet variance of arrivals per bin width; band from simulated spec paths\n");
-    let _ = writeln!(out, "    verdict: {}", if t.pass { "pass" } else { "fail" });
+    let _ = writeln!(
+        out,
+        "    within_band: {}  # reported, not part of the verdict (D30)",
+        t.pass
+    );
     let _ = writeln!(out, "    scales_outside_band: {}", t.outside);
     let _ = writeln!(out, "    allowed_outside: {}", t.allowed);
     out.push_str("    scales:\n");

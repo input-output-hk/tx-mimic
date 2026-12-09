@@ -88,9 +88,15 @@ def main(argv):
 
     with open(os.path.join(log, "submissions.tsv")) as f:
         subs = [r for r in csv.DictReader(f, delimiter="\t") if r["name"].startswith("t")]
-    lag = {r["name"]: int(r["first_ms"]) - int(r["scheduled_ms"]) for r in subs}
+    # A transaction txflow never sent (skipped, or the replay stopped) has no
+    # first_ms; older logs wrote 0, which no workload send can have (the
+    # workload starts a lead after time 0). Such rows count as unsent, not as
+    # on-time sends.
+    sent = [r for r in subs if r["first_ms"] not in ("", "0")]
+    unsent = {r["name"] for r in subs} - {r["name"] for r in sent}
+    lag = {r["name"]: int(r["first_ms"]) - int(r["scheduled_ms"]) for r in sent}
     sched = {r["name"]: int(r["scheduled_ms"]) for r in subs}
-    first = {r["name"]: int(r["first_ms"]) for r in subs}
+    first = {r["name"]: int(r["first_ms"]) for r in sent}
 
     slot = {e["tx"]: e["on_chain_slot"] for e in events
             if e["event"] == "outcome" and e.get("on_chain_slot") is not None}
@@ -117,6 +123,8 @@ def main(argv):
     late_line = f"late:       {len(late)} of {n} workload sends ({100 * len(late) / max(n, 1):.1f}%) more than {late_ms / 1000:g} s late"
     if late:
         late_line += f", the first scheduled at {hhmm(t0 + min(sched[k] for k in late))}Z"
+    if unsent:
+        late_line += f"; {len(unsent)} workload transactions never sent"
     lines.append(late_line)
     if incl:
         v = list(incl.values())
@@ -152,14 +160,15 @@ def main(argv):
         names = [k for k, s in sched.items() if lo <= s < hi]
         if not names:
             continue
-        lw = [lag[k] for k in names]
+        lw = [lag[k] for k in names if k in lag]
         iw = [incl[k] for k in names if k in incl]
         mw = [x for x in (census or mempool) if lo <= x[0] < hi]
         cw = [x for x in census if lo <= x[0] < hi]
         rows.append({
             "window_utc": hhmm(t0 + lo),
-            "sends": len(names),
-            "lag_p50_s": sec(pct(lw, .5)), "lag_p99_s": sec(pct(lw, .99)), "lag_max_s": sec(max(lw)),
+            "sends": len(lw),
+            "unsent": len(names) - len(lw),
+            "lag_p50_s": sec(pct(lw, .5)), "lag_p99_s": sec(pct(lw, .99)), "lag_max_s": sec(max(lw, default=None)),
             "late": sum(x > late_ms for x in lw),
             "incl_p50_s": sec(pct(iw, .5)), "incl_p99_s": sec(pct(iw, .99)),
             "mempool_max_pct": f"{100 * max(x[1] for x in mw):.0f}" if mw else "-",
@@ -172,7 +181,7 @@ def main(argv):
             w_.writerows(rows)
 
     out = [f"run:        {run}; time 0 {utc(t0).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3]}Z",
-           f"sends:      {n} workload; lag p50 {sec(pct(lags, .5))} s, p90 {sec(pct(lags, .9))} s, p99 {sec(pct(lags, .99))} s, max {sec(max(lags, default=None))} s; {timeouts} reply timeouts, {resends} resends"]
+           f"sends:      {n} workload{f' ({len(unsent)} never sent)' if unsent else ''}; lag p50 {sec(pct(lags, .5))} s, p90 {sec(pct(lags, .9))} s, p99 {sec(pct(lags, .99))} s, max {sec(max(lags, default=None))} s; {timeouts} reply timeouts, {resends} resends"]
     out += lines
     out.append("")
     out.append("By 5-minute window of scheduled time (UTC); lag and inclusion in seconds, mempool in % of capacity:")

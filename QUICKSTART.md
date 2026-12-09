@@ -24,9 +24,9 @@ Linux only. You need `git`, `bash`, `gawk`, `jq`, `python3` (standard library on
    git clone https://github.com/input-output-hk/tx-mimic.git
    cd tx-mimic
    ```
-2. Get the Leios-prototype `cardano-node` and `cardano-cli` at the release this repository pins (the `version` in [nix/cardano-node-leios.nix](nix/cardano-node-leios.nix), `rc-2026w49` at the time of writing, for the network respun on 2026-12-04), and put them on `PATH`:
+2. Get the Leios-prototype `cardano-node` and `cardano-cli` at the release this repository pins (the `version` in [nix/cardano-node-leios.nix](nix/cardano-node-leios.nix), `rc-2026w49a` at the time of writing, for the network respun on 2026-12-04), and put them on `PATH`:
    ```bash
-   REL=rc-2026w49
+   REL=rc-2026w49a
    mkdir -p node && curl -fsSL "https://github.com/input-output-hk/ouroboros-leios/releases/download/$REL/cardano-node-leios-x86_64-linux.tar.gz" | tar -xz -C node
    export PATH="$PWD/node/bin:$PATH"
    cardano-cli --version
@@ -63,7 +63,7 @@ With a flakes-enabled Nix on Linux, the flake pins every tool, including `cardan
    bash scripts/run-batch.sh first
    ```
 
-The packaged commands do the same from any directory, which then holds `keys/`, `musashi.socket` and `runs/`: `nix shell .#tx-mimic-scripts`, then `run-batch first`.
+The packaged commands do the same from any directory, which then holds `keys/`, `musashi.socket` and `runs/`: `nix shell .#tx-mimic-scripts`, then `run-batch first`. The other packaged commands (`sweep-run`, `check-inclusion`, `stranded-fuel`) look in the same directory, or in `TX_MIMIC_WORK` if set.
 
 ## Container users
 
@@ -103,4 +103,4 @@ Runs always use the node's current protocol parameters, so a change never makes 
 ```bash
 podman exec -it -e WORKLOAD=plutus-squared -e COUNT=8000 -e DURATION=20m -e WAIT_FOR_QUIET=1 -e ALLOW_FIDELITY_FAIL=1 -e MAX_FEES_TADA=9800 tx-mimic-toolbox run-batch plutus-sat
 ```
-A run's sends last about 25 minutes longer than its `DURATION` (start delay, setup and clean-up), and the gate currently counts only part of that, so keep runs to 80 minutes or less in John's 115-minute quiet windows ([README.md](README.md), Quiet windows).
+A run needs its `DURATION` plus about 35 minutes of quiet window (start delay, setup, clean-up and a margin for inclusion), so 80 minutes is the longest that fits John's 115-minute quiet windows; the gate checks this ([README.md](README.md), Quiet windows). The fuel that `plutus-squared` funds for its script transactions (about 11,600 tADA for this run) comes back as they run; if a run dies partway, the summary's `stranded:` line says how much stayed behind ([README.md](README.md), Burner fuel).

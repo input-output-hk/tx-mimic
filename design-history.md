@@ -4,6 +4,23 @@ Dated decisions with their rationale and the alternatives considered. Append-onl
 
 ---
 
+## 2026-12-09
+
+### D30 — The timing comparison is reported, not part of the fidelity verdict
+
+**Decision (🤖, at Brian's request to fix the 2026-12-09 review's findings).** `tx-mimic check` and the plan report still compute the Haar wavelet-variance comparison of D18 and print it (`within_band`, the scales outside the band), but the verdict, and so `check`'s exit status and `run-batch`'s fidelity gate, no longer depend on it. The verdict is the shape columns, the correlations and (with a manifest) the built sizes.
+
+**Rationale.** The planned arrivals and the 39 reference paths are drawn by the same function (`arrival_times`) from the same timing spec, so the plan is just one more draw from the reference distribution. Each scale then falls outside the band of 39 with probability 2/40, and with 1 of 8 scales allowed outside, about 6% of correct plans fail: the 2026-12-09 review measured 12 of 200 seeds (`data/poc`, 10,000 transactions, 1 hour), all on timing alone. A test that fails only by chance and can never detect a real fault (a spec unlike mainnet, or sends that drift from the schedule) has no power, and its false failures pushed operators to `ALLOW_FIDELITY_FAIL=1`, which also switches off the shape gates that do have power.
+
+**Alternatives considered.**
+- A separate override for timing only (`ALLOW_TIMING_FAIL`): keeps a gate that still cannot detect anything.
+- Widen the band (more paths, or more scales allowed outside): lowers the false-failure rate but leaves the test without power.
+- Compare against something independent: the timing spec's fit to mainnet arrivals (D10, the journal), or the realized send times against the schedule (the run report's lag already does the second). Worth doing as a separate check if timing fidelity needs a gate; not done here.
+
+**Plans unchanged.** The same inputs and seed give byte-identical plans; only the fidelity section of reports changes (`within_band` instead of a timing `verdict`), and verdicts that failed on timing alone now pass.
+
+---
+
 ## 2026-12-08
 
 ### D29 — Workload variants by reweighting real rows: `plutus-linear` and `plutus-squared`
@@ -406,6 +423,9 @@ Because the outputs are identical, the statistical comparison D24 asked for hold
 - **Built sizes** (with `--manifest`): padded transactions reaching their target, the largest overshoot, and the mean excess of unpadded transactions over their mainnet size.
 
 **Verdict.** Pass when no realized column or correlation is off, the timing passes, and every padded transaction reaches its target.
+
+> [!TIP]
+> 2026-12-09: the timing comparison no longer decides the verdict; see D30.
 
 **Alternatives considered.**
 - Comparing means only (the earlier report): it hides shape differences.

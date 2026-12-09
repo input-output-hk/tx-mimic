@@ -34,12 +34,16 @@ check() {
 tf_version="$(jq -r .version nix/txflow.json)"
 tf_rev="$(jq -r .rev nix/txflow.json)"
 if [[ "$tf_version" =~ ^([0-9.]+)-unstable-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
-  # An unreleased commit: on main, and at or after its base release.
+  # An unreleased commit: on main, and at or after its base release. GitHub's
+  # compare BASE...HEAD reports HEAD relative to BASE: `ahead` or `identical`
+  # when HEAD contains BASE, `behind` or `diverged` when it does not. So the
+  # rev is on main when main is `ahead` of it (or the same commit), and
+  # contains the release when the rev is `ahead` of the tag (or is it).
   tf_api=https://api.github.com/repos/input-output-hk/txflow/compare
   tf_on_main="$(curl -fsS "$tf_api/$tf_rev...main" | jq -r .status)"
   tf_after="$(curl -fsS "$tf_api/v${BASH_REMATCH[1]}...$tf_rev" | jq -r .status)"
-  check "nix/txflow.json rev (${tf_rev:0:12}) is on txflow's main ($tf_on_main) and contains v${BASH_REMATCH[1]} ($tf_after)" \
-    test "$tf_on_main" == identical -o "$tf_on_main" == behind -a \( "$tf_after" == ahead -o "$tf_after" == identical \)
+  check "nix/txflow.json rev (${tf_rev:0:12}) is on txflow's main (main $tf_on_main) and contains v${BASH_REMATCH[1]} ($tf_after)" \
+    test \( "$tf_on_main" == ahead -o "$tf_on_main" == identical \) -a \( "$tf_after" == ahead -o "$tf_after" == identical \)
 else
   tf_tag="$(git ls-remote --tags https://github.com/input-output-hk/txflow.git "refs/tags/v$tf_version^{}" | cut -f1)"
   check "nix/txflow.json rev (${tf_rev:0:12}) is txflow's tag v$tf_version (${tf_tag:0:12})" test -n "$tf_tag" -a "$tf_tag" == "$tf_rev"

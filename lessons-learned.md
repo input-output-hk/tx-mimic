@@ -4,6 +4,16 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ---
 
+## 2026-12-09
+
+### GitHub's compare status describes the second commit relative to the first
+
+🤖 `check-packaging.sh` checked that the pinned txflow commit is on `main` with `GET /repos/…/compare/REV...main` and accepted `identical` or `behind`. The status describes `main` relative to `REV`: `ahead` when `main` contains `REV` and more, `behind` when `REV` is not on `main` but ahead of it. So the check accepted only the case it should reject, and passed in practice only because the pin was `main`'s latest commit (`identical`). It would have failed as soon as `main` moved on (`v0.4.0...main` is `ahead`; `main...v0.4.0` is `behind`). Fixed: accept `ahead` or `identical`, with explicit parentheses around each `test -o` pair. Found by the 2026-12-09 review.
+
+### A gate that estimates a run's length must use the plan's schedule, not the settings
+
+🤖 The quiet-window gate and the Conway era guard budgeted the start delay, `DURATION`, `LAG` and a margin. The plan's schedule is longer: the workload starts one lag after the setup releases, and the clean-up runs in levels one lag apart (three for 8,000–10,000 transactions). With a 5-minute lag a run's last release came about 15 minutes after the gate's estimate (2,400 s against 2,100 s of schedule for 8,000 `plutus-squared` transactions over 20 minutes), so the clean-up could land in the next load. The gate now makes a trial plan and reads its `schedule_end_ms`; the era guard reads the real plan's. On 2026-12-08 I had documented "at most 95 minutes" from the same wrong arithmetic; 80 is right.
+
 ## 2026-12-05
 
 ### The mempool census cannot see competing load once our own transactions fill the mempool

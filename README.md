@@ -27,8 +27,8 @@ target/release/tx-mimic plan \
 ```
 
 This writes:
-- `run.yaml`: a txflow experiment spec (`version: 0`) with explicit funding `sources`, workload transactions (`t…`, label `workload`), clean-up transactions (`c…`, label `cleanup`, D14) that consolidate every leftover output, and one schedule release per transaction;
-- `run.report.yaml`: the funding the wallet must offer (`funding_required_lovelace`, an upper bound including txflow's funding-fee reserve; also printed on stderr), funding and clean-up overhead, chain depth, workload means against the shape table, the share of transactions using features phase 1 does not yet realize, and the arrival-rate scale and burstiness.
+- `run.yaml`: a txflow experiment spec (`version: 0`) with explicit funding `sources`, setup transactions (`u…`, which mint tokens and split funding), reference-script pool transactions (`r…`), workload transactions (`t…`, label `workload`), clean-up transactions (`c…`, label `cleanup`, D14) that consolidate every leftover output, and one schedule release per transaction;
+- `run.report.yaml`: the funding the wallet must offer (`funding_required_lovelace`, an upper bound including txflow's funding-fee reserve; also printed on stderr), funding and clean-up overhead, chain depth, when the schedule's last release falls (`schedule_end_ms`: the setup lead, the workload and the clean-up levels), the burner fuel funded for script transactions (`burner_fuel_lovelace`), the arrival-rate scale and burstiness, and the fidelity section (below), which holds the workload's means against the shape table.
 
 Options (`tx-mimic plan --help`):
 - `--lag` (default 60s): minimum age of an output before it is reused.
@@ -36,7 +36,7 @@ Options (`tx-mimic plan --help`):
 - `--start-hour-utc`: the hour of day for the diurnal term.
 - `--experiment`, `--wallet`, `--target` (default `relay`), `--via` (default `n2n`): txflow names.
 
-Durations are written like `3600`, `90m`, `1h` or `500ms`.
+Durations are an integer with an optional unit `ms`, `s`, `m`, `h` or `d`, like `3600`, `90m`, `1h` or `500ms`; `--duration` must be positive.
 
 `--no-cleanup` omits the clean-up phase (D14, D21): leftovers and their tokens stay at the run address and no recovery step is needed, for networks that will be respun anyway. `--no-scripts` turns phase 3 off (no burner runs, reference scripts or reference inputs; the plan is then the phase-2 plan). `--no-assets` gives ADA-only (phase-1) transactions; `--no-padding` leaves every transaction at its natural size (for calibrating the size estimate). `--inline-datums` emits inline datums, which txflow's IR does not accept yet (design-history D16); it is off by default.
 
@@ -59,7 +59,7 @@ target/release/tx-mimic check \
   [--manifest run.manifest.json]
 ```
 
-The report grades each shape column (Kolmogorov–Smirnov distance to the table; exact, approximate, off, limited (realized only as far as txflow allows: `n_script_inputs` is 0 or 1), or not realized in the current phase), the correlations between realized columns, and the arrivals' Haar wavelet variance per time scale against simulations of the timing spec. `plan` appends the same section to its report.
+The report grades each shape column (Kolmogorov–Smirnov distance to the table; exact, approximate, off, limited (realized only as far as txflow allows: `n_script_inputs` is 0 or 1), or not realized in the current phase), the correlations between realized columns, and the arrivals' Haar wavelet variance per time scale against simulations of the timing spec. The timing comparison is reported (`within_band`) but does not decide the verdict, because the plan and the simulations are draws from the same spec and it can only fail by chance (D30). `plan` appends the same section to its report.
 
 ### Running a batch on Musashi
 
@@ -68,10 +68,10 @@ One command runs a whole batch. Nothing in it needs db-sync:
 1. builds a chain context from the node;
 2. plans, with the start hour set to the schedule's real start;
 3. materialises the plan with txflow;
-4. gates on the fidelity check and a fee cap;
+4. gates on the fidelity check and a fee cap, and reports the burner fuel at stake;
 5. submits on schedule, retrying children whose parents are not yet spendable;
 6. waits until every accepted transaction is on chain;
-7. sweeps the run address back to the wallet (burning leftover tokens);
+7. sweeps the run address back to the wallet (burning leftover tokens), and counts any burner fuel left unspent, which the sweep cannot recover;
 8. writes `summary.txt` and `report.txt` (below).
 
 ```bash
@@ -80,7 +80,9 @@ bash scripts/run-batch.sh batch10k-a            # runs/YYYY-MM-DD-batch10k-a/
 COUNT=300 DURATION=10m ALLOW_FIDELITY_FAIL=1 bash scripts/run-batch.sh smoke
 ```
 
-It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cli`, `jq` and `cargo`: it builds `tx-mimic` with cargo before each run, and the txflow binary if it is missing. The script header documents its settings: `COUNT` (10000), `DURATION` (1h), `LAG` (300s), `SEED`, `MAX_FEES_TADA` (9000), `DRY_RUN=1` (stop before submitting), `SKIP_SWEEP=1` and `TX_MIMIC`. The steps are also separate scripts: [scripts/musashi-context.sh](scripts/musashi-context.sh), [scripts/submit-manifest.sh](scripts/submit-manifest.sh), [scripts/check-inclusion.sh](scripts/check-inclusion.sh) and [scripts/sweep-run.sh](scripts/sweep-run.sh).
+It needs `keys/musashi-payment.{skey,address}` (the funding wallet), `cardano-cli`, `jq`, `python3`, `git`, GNU `awk` and GNU `date`, and `cargo` (`yq` and `flock` too with `SUBMITTER=cli`): it builds `tx-mimic` with cargo before each run, and the txflow binary if it is missing. The script header documents its settings: `COUNT` (10000), `DURATION` (1h), `LAG` (300s), `SEED`, `MAX_FEES_TADA` (9000), `DRY_RUN=1` (stop before submitting), `SKIP_SWEEP=1` and `TX_MIMIC`. The steps are also separate scripts: [scripts/musashi-context.sh](scripts/musashi-context.sh), [scripts/submit-manifest.sh](scripts/submit-manifest.sh), [scripts/check-inclusion.sh](scripts/check-inclusion.sh), [scripts/sweep-run.sh](scripts/sweep-run.sh) and [scripts/stranded-fuel.sh](scripts/stranded-fuel.sh).
+
+**Burner fuel.** `txflow fund` sends each script transaction a fuel output at the burner script: its minimum ADA plus the execution fee it pays, about 1.45 tADA a transaction with `plutus-squared`. The fuel comes back when the transaction runs, but for any script transaction that is never sent, never included or rejected it stays at the burner script, where the sweep cannot reach it. `run-batch` prints the fuel beside the fees before submitting, and after the sweep writes `stranded:` to the summary from [scripts/stranded-fuel.sh](scripts/stranded-fuel.sh). Count stranded fuel as spent. A run that dies partway can strand most of its fuel, so a large Plutus run's worst case is its fees plus its fuel (8,000 `plutus-squared` transactions: about 8,800 plus 11,600 tADA).
 
 **Submitter.** By default (`SUBMITTER=txflow`, since 2026-11-24) txflow's own `fund` and `replay` submit over N2C ([design-history.md](design-history.md) D23; upstream since txflow v0.4.0, D27). `SUBMITTER=cli` sends each transaction through `cardano-cli` instead ([scripts/submit-manifest.sh](scripts/submit-manifest.sh), at most 8 calls at once: `NODE_SLOTS`). The txflow submitter keeps 4 long-lived connections plus one observer (`REPLAY_CONNECTIONS`), refuses to start while the node's mempool is over 90% full, and writes `log/events.jsonl` and `log/results.json`, plus `log/submissions.tsv` in the same format as the `cardano-cli` path. `txflow mempool` logs the node's mempool size, and optionally a census of whose transactions are in it, over one connection: for example `$(bash scripts/txflow.sh) mempool --socket musashi.socket --magic 164 --size 1300` for one sample before a run.
 
@@ -97,7 +99,7 @@ podman exec tx-mimic-toolbox cardano-cli dijkstra query protocol-parameters --te
 
 If the per-transaction execution limits change, regenerate `data/plutus-*/` too (`bash scripts/check-packaging.sh` notices).
 
-**Quiet windows.** Other load on the network delays a run's sends: on 2026-12-02 a 25× run overlapped John's load, the mempool filled, and 37% of sends went out more than 10 s late ([journal/2026-12.md](journal/2026-12.md)). `QUIET_WINDOWS` describes such load as a repeating cycle in UTC, `PERIOD@START-END` for the quiet part ([scripts/quiet_window.py](scripts/quiet_window.py)); John's on Musashi is `4h@02:05-04:00`, before the 2026-12-04 respin and again after it (seen 2026-12-05), and the pod sets that window. The gate requires the run's 5-minute start delay, `DURATION`, `LAG` and a 10-minute margin (`QUIET_MARGIN`) to fit inside one window. That undercounts: the plan also waits one lag before the workload starts and spreads its clean-up over about three more lags, so with the default 5-minute lag a run's sends end about 15 minutes after the gate's estimate. Until the gate counts them, keep `DURATION` at 80 minutes or less in John's 115-minute windows, and start a 20-minute run within about an hour of a window opening. `WAIT_FOR_QUIET=1` sleeps until the gate's estimate fits. On 2026-12-08 John's load ran about 2 h 07 min from 00:00, 04:00, … UTC, so the mempool gate may hold a run for the first few minutes of a window.
+**Quiet windows.** Other load on the network delays a run's sends: on 2026-12-02 a 25× run overlapped John's load, the mempool filled, and 37% of sends went out more than 10 s late ([journal/2026-12.md](journal/2026-12.md)). `QUIET_WINDOWS` describes such load as a repeating cycle in UTC, `PERIOD@START-END` for the quiet part ([scripts/quiet_window.py](scripts/quiet_window.py)); John's on Musashi is `4h@02:05-04:00`, before the 2026-12-04 respin and again after it (seen 2026-12-05), and the pod sets that window. The whole run must fit inside one window: the 5-minute start delay, the schedule to its last release (the setup lead of one lag, `DURATION`, and about three more lags of clean-up; the gate makes a trial plan to measure it), and a 10-minute margin (`QUIET_MARGIN`) for the last transactions to be included. With the default 5-minute lag that is `DURATION` plus about 35 minutes, so 80 minutes is the longest run that fits John's 115-minute windows, and a 20-minute run needs 55 minutes. `WAIT_FOR_QUIET=1` sleeps until a window holds the run. On 2026-12-08 John's load ran about 2 h 07 min from 00:00, 04:00, … UTC, so the mempool gate may hold a run for the first few minutes of a window.
 
 **Eras.** A run follows the node's era, Conway or Dijkstra: the context step writes it into txflow's chain context, and txflow encodes the transactions for it. The respun Musashi (2026-12-04) starts in Conway and hard-forks to Dijkstra at an epoch boundary (6-hour epochs), and a Conway transaction is not valid after that. So in Conway `run-batch` refuses a run that would end after the current epoch (`ALLOW_EPOCH_CROSSING=1` overrides that when no hard fork is due). Before the hard fork the network has no endorser blocks, so it carries about mainnet's rate, not a multiple of it.
 
@@ -127,7 +129,7 @@ podman exec tx-mimic-toolbox cardano-cli query tip --testnet-magic 164
 podman exec -it -e COUNT=28400 -e MAX_FEES_TADA=9500 -e WAIT_FOR_QUIET=1 tx-mimic-toolbox run-batch x25
 ```
 
-In the image, `run-batch`, `run-report`, `sweep-run`, `check-inclusion` and the optional db-sync comparisons `onchain-timing` and `onchain-shape` are commands; settings are the environment variables documented in [scripts/run-batch.sh](scripts/run-batch.sh), set in the kube file or per run with `podman exec -e`. A custom shape table or timing spec goes in the work directory (`-e SHAPE=/work/table.tsv.gz`).
+In the image, `run-batch`, `run-report`, `sweep-run`, `check-inclusion`, `stranded-fuel` and the optional db-sync comparisons `onchain-timing` and `onchain-shape` are commands; settings are the environment variables documented in [scripts/run-batch.sh](scripts/run-batch.sh), set in the kube file or per run with `podman exec -e`. A custom shape table or timing spec goes in the work directory (`-e SHAPE=/work/table.tsv.gz`).
 
 The node follows the latest weekly Musashi release: `bash scripts/bump-musashi-node.sh` moves the pin and refreshes the network files, then rebuild the images. `bash scripts/check-packaging.sh` runs the checks that need no Nix build; `nix flake check` on the host runs the same lint (without kubeconform and the txflow pin checks) and builds everything, tx-mimic's tests included.
 

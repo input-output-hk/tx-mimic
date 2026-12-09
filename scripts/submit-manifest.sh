@@ -54,8 +54,11 @@ MANIFEST="$2"
 LOG_DIR="$3"
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-MAGIC=164
-export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.socket}"
+# The working directory (runs/, keys/, the default node socket): TX_MIMIC_WORK,
+# as in run-batch.sh, or the repository root.
+WORK="${TX_MIMIC_WORK:-$REPO_ROOT}"
+MAGIC="${MAGIC:-164}"
+export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$WORK/musashi.socket}"
 [[ -S "$CARDANO_NODE_SOCKET_PATH" ]] || { echo "no node socket at $CARDANO_NODE_SOCKET_PATH" >&2; exit 1; }
 [[ "$(jq -r .network_magic "$MANIFEST")" == "$MAGIC" ]] || { echo "manifest is not for magic $MAGIC" >&2; exit 1; }
 # The manifest's encoding (txflow: `conway` or `dijkstra`) picks the envelope

@@ -4,7 +4,7 @@ A small, committed workload for developing and testing the generator. The shape 
 
 | File | Contents | Schema specification | Format |
 |---|---|---|---|
-| [tx_shape.tsv.gz](tx_shape.tsv.gz) | Transaction shapes: 5,000 transactions sampled deterministically (seed `leios-txgen-poc-1`), schema version 2: 20 integer columns in native units, one row per transaction, `weight` = 1 | Column definitions in the header of [sql/tx_shape.sql.in](../../sql/tx_shape.sql.in); design in D6–D8, D11, D12 | gzip-compressed [tab-separated values](https://www.iana.org/assignments/media-types/text/tab-separated-values) with a header row |
+| [tx_shape.tsv.gz](tx_shape.tsv.gz) | Transaction shapes: 5,000 transactions sampled deterministically (seed `leios-txgen-poc-1`), schema version 2: the transaction hash and 19 integer columns in native units, one row per transaction, `weight` = 1 | Column definitions in the header of [sql/tx_shape.sql.in](../../sql/tx_shape.sql.in); design in D6–D8, D11, D12 | gzip-compressed [tab-separated values](https://www.iana.org/assignments/media-types/text/tab-separated-values) with a header row |
 | [tx_shape.provenance.yaml](tx_shape.provenance.yaml) | Provenance of the shape table: window, seed, row count, checksum, and the exact SQL that produced it | Written by [scripts/extract-tx-shape.sh](../../scripts/extract-tx-shape.sh); design in D3 | [YAML 1.2](https://yaml.org/spec/1.2.2/) |
 | [timing.yaml](timing.yaml) | Arrival-timing spec: mean rate, diurnal amplitude and peak, four burst layers, no episodes; provenance and SQL embedded | Model and fields in the header of [sql/timing.sql.in](../../sql/timing.sql.in) and the comments at the top of the file; design in D10 | [YAML 1.2](https://yaml.org/spec/1.2.2/) |
 

@@ -19,7 +19,7 @@
 # Then it waits until every sweep transaction is on chain.
 #
 # Not swept: unused burner fuel at the burner script address, since spending it
-# needs the burner's Plutus script.
+# needs the burner's Plutus script; scripts/stranded-fuel.sh counts it.
 #
 # Output files, in RUN_DIR/sweep/:
 #   utxos.json   the run address's UTxOs before the sweep
@@ -31,6 +31,9 @@
 #   DRY_RUN=1  build and sign, but do not submit
 #   REUSE_UTXOS=1  use RUN_DIR/sweep/utxos.json from an earlier (dry) run instead of re-querying
 #   TXFLOW     txflow binary (default: built by scripts/txflow.sh)
+#   TX_MIMIC_WORK [the repository root]  the working directory, as in run-batch.sh
+#   KEYS_DIR [WORK/keys]  musashi-payment.address, where the sweep sends the funds
+#   CARDANO_NODE_SOCKET_PATH [WORK/musashi.socket]   MAGIC [164]
 #
 # No shebang: this container has no /usr/bin/env; invoke with `bash`.
 
@@ -42,19 +45,22 @@ if [[ $# -ne 1 ]]; then
 fi
 RUN_DIR="${1%/}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-MAGIC=164
+# The working directory (runs/, keys/, the default node socket): TX_MIMIC_WORK,
+# as in run-batch.sh, or the repository root.
+WORK="${TX_MIMIC_WORK:-$REPO_ROOT}"
+MAGIC="${MAGIC:-164}"
 TXFLOW="${TXFLOW:-$(bash "$REPO_ROOT/scripts/txflow.sh")}"
 DRY_RUN="${DRY_RUN:-0}"
 # Per-transaction budgets, well inside maxTxSize (16,384) and the 200 KiB reference-script cap.
 MAX_BYTES=12000
 MAX_INPUTS=200
 MAX_REF_BYTES=150000
-export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$REPO_ROOT/musashi.socket}"
+export CARDANO_NODE_SOCKET_PATH="${CARDANO_NODE_SOCKET_PATH:-$WORK/musashi.socket}"
 
 MANIFEST="$RUN_DIR/manifest.json"
 SKEY="$RUN_DIR/run.skey"
 OUT="$RUN_DIR/sweep"
-WALLET="$(cat "${KEYS_DIR:-$REPO_ROOT/keys}/musashi-payment.address")"
+WALLET="$(cat "${KEYS_DIR:-$WORK/keys}/musashi-payment.address")"
 [[ -S "$CARDANO_NODE_SOCKET_PATH" ]] || { echo "no node socket at $CARDANO_NODE_SOCKET_PATH" >&2; exit 1; }
 [[ -f "$MANIFEST" ]] || { echo "missing $MANIFEST" >&2; exit 1; }
 mkdir -p "$OUT"

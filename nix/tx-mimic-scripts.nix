@@ -4,8 +4,9 @@
 # variants (D29) and Musashi's protocol parameters) and Musashi's Shelley
 # genesis (its systemStart, for slot times in the run report; D26), laid out
 # as in the repository, so the scripts find them relative to themselves.
-# bin/ holds wrappers (run-batch, run-report, sweep-run, check-inclusion, and
-# the optional db-sync comparisons onchain-timing and onchain-shape) that pin
+# bin/ holds wrappers (run-batch, run-report, sweep-run, check-inclusion,
+# stranded-fuel, and the optional db-sync comparisons onchain-timing and
+# onchain-shape) that pin
 # every tool the scripts call on PATH and set the packaged tx-mimic and
 # txflow. The working directory (runs/, keys/) is TX_MIMIC_WORK, by default
 # the current directory.
@@ -21,6 +22,7 @@
   gnused,
   jq,
   util-linux,
+  yq-go,
   python3,
   postgresql,
   cardano-cli,
@@ -49,6 +51,7 @@ let
     gnused
     jq
     util-linux # flock (submit-manifest.sh, SUBMITTER=cli)
+    yq-go # yq, reading the plan's release schedule (submit-manifest.sh, SUBMITTER=cli)
     (python3.withPackages (ps: [
       ps.numpy # analysis/compare_onchain_*.py
       ps.pandas
@@ -81,6 +84,7 @@ symlinkJoin {
     "run-report"
     "sweep-run"
     "check-inclusion"
+    "stranded-fuel"
     "onchain-timing"
     "onchain-shape"
   ];

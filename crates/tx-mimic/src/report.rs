@@ -52,6 +52,14 @@ pub fn render(timing: &Timing, dur_ms: i64, plan: &Plan) -> String {
     kv(2, "leftover_outputs", s.leftover.to_string());
     kv(2, "cleanup_transactions", s.cleanup_txs.to_string());
     kv(2, "cleanup_levels", s.cleanup_levels.to_string());
+    kv(
+        2,
+        "schedule_end_ms",
+        format!(
+            "{}  # the last release (workload or clean-up), from the schedule's start",
+            plan.schedule_end_ms()
+        ),
+    );
     kv(2, "unpadded_transactions", s.unpadded.to_string());
     kv(
         2,
@@ -71,6 +79,14 @@ pub fn render(timing: &Timing, dur_ms: i64, plan: &Plan) -> String {
         format!(
             "{}  # with a burner run (txflow adds a fuel input and the shared collateral)",
             s.script_txs
+        ),
+    );
+    kv(
+        2,
+        "burner_fuel_lovelace",
+        format!(
+            "{}  # funded to the burner script; stranded there for any script transaction that never runs",
+            s.fuel_lovelace
         ),
     );
     kv(
