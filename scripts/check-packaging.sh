@@ -9,7 +9,8 @@
 # - nix/txflow.json's rev is the commit of txflow's release tag v<version>
 #   (asks GitHub: git ls-remote), or, for a version <release>-unstable-<date>,
 #   a commit on txflow's main that contains tag v<release> (asks GitHub's
-#   compare API);
+#   compare API); and its hash is the NAR hash of GitHub's archive of that rev
+#   (what fetchFromGitHub in nix/txflow.nix checks);
 # - data/plutus-*/ are what scripts/reweight_shape.py makes of data/poc/;
 # - nix/musashi/ matches its SOURCES checksums;
 # - the Nix files pass statix, deadnix and nixfmt;
@@ -48,6 +49,9 @@ else
   tf_tag="$(git ls-remote --tags https://github.com/input-output-hk/txflow.git "refs/tags/v$tf_version^{}" | cut -f1)"
   check "nix/txflow.json rev (${tf_rev:0:12}) is txflow's tag v$tf_version (${tf_tag:0:12})" test -n "$tf_tag" -a "$tf_tag" == "$tf_rev"
 fi
+tf_hash="$(jq -r .hash nix/txflow.json)"
+# shellcheck disable=SC2016  # expanded by the inner bash
+check "nix/txflow.json hash ($tf_hash) is the archive of ${tf_rev:0:12}" bash -c 't=$(mktemp -d) && curl -fsSL "https://github.com/input-output-hk/txflow/archive/$1.tar.gz" | tar -xz -C "$t" --strip-components=1 && h=$(nix --extra-experimental-features nix-command hash path --type sha256 --sri "$t") && rm -rf "$t" && test "$h" == "$2"' _ "$tf_rev" "$tf_hash"
 # shellcheck disable=SC2016  # expanded by the inner bash
 check "data/plutus-* are scripts/reweight_shape.py of data/poc" bash -c 't=$(mktemp -d) && for m in plutus-linear plutus-squared; do python3 -I scripts/reweight_shape.py "$m" data/poc data/musashi-pparams.json "$t/$m" > /dev/null && for f in tx_shape.tsv.gz tx_shape.provenance.yaml timing.yaml; do cmp -s "$t/$m/$f" "data/$m/$f" || exit 1; done; done; rm -rf "$t"'
 check "nix/musashi matches its SOURCES checksums" bash -c 'cd nix/musashi && grep -v "^#" SOURCES | sha256sum --check --quiet'

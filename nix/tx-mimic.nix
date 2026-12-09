@@ -1,5 +1,6 @@
 # tx-mimic, the workload planner (crates/tx-mimic; design-history.md D24), with its
-# tests, which read the proof-of-concept table in data/poc.
+# tests, which read the proof-of-concept table in data/poc and the protocol
+# parameters snapshot data/musashi-pparams.json.
 {
   lib,
   rustPlatform,
@@ -18,6 +19,7 @@ rustPlatform.buildRustPackage {
       ../Cargo.lock
       ../crates
       ../data/poc
+      ../data/musashi-pparams.json
     ];
   };
 

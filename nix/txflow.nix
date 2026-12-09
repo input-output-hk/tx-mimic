@@ -5,16 +5,19 @@
 # (scripts/txflow.sh).
 {
   lib,
+  fetchFromGitHub,
   rustPlatform,
 }:
 let
   pin = lib.importJSON ./txflow.json;
-  # The public repository at the pinned commit; `allRefs` because a commit
-  # need not be on the default branch.
-  src = builtins.fetchGit {
-    url = "https://github.com/input-output-hk/txflow";
-    inherit (pin) rev;
-    allRefs = true;
+  # GitHub's archive of the pinned commit, over HTTPS: no git and no SSH, so a
+  # `url."git@github.com:".insteadOf` rewrite in the builder's git config
+  # cannot turn it into an SSH fetch. `hash` is the NAR hash of the unpacked
+  # archive; scripts/check-packaging.sh checks it against the rev.
+  src = fetchFromGitHub {
+    owner = "input-output-hk";
+    repo = "txflow";
+    inherit (pin) rev hash;
   };
 in
 rustPlatform.buildRustPackage {

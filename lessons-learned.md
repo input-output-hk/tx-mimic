@@ -6,6 +6,10 @@ Resolved gotchas, false starts, and fixes. Append-only: correct with a dated not
 
 ## 2026-12-09
 
+### A Nix package's tests see only its fileset, and `builtins.fetchGit` follows the builder's git config
+
+🤖 Two failures in Brian's first image build after the 2026-12-09 review fixes. (1) The new test that ties `PlanConfig::default` to `data/musashi-pparams.json` passed under `cargo test` in the checkout and failed in `nix build` with "No such file or directory": [nix/tx-mimic.nix](nix/tx-mimic.nix) builds from a `lib.fileset` of `Cargo.*`, `crates/` and `data/poc/` only. A test that reads a new file needs that file added to the fileset, and `cargo test` in the checkout cannot catch the omission. (2) `builtins.fetchGit` of `https://github.com/…` asked for Brian's SSH key: it runs the user's `git`, which applies a `url."git@github.com:".insteadOf` rewrite from their git config, so a user without SSH access to GitHub (or without the key at hand) cannot build. Fixed with `fetchFromGitHub` (an HTTPS archive download checked by hash, no git), and `scripts/txflow.sh` downloads the same archive with `curl`.
+
 ### GitHub's compare status describes the second commit relative to the first
 
 🤖 `check-packaging.sh` checked that the pinned txflow commit is on `main` with `GET /repos/…/compare/REV...main` and accepted `identical` or `behind`. The status describes `main` relative to `REV`: `ahead` when `main` contains `REV` and more, `behind` when `REV` is not on `main` but ahead of it. So the check accepted only the case it should reject, and passed in practice only because the pin was `main`'s latest commit (`identical`). It would have failed as soon as `main` moved on (`v0.4.0...main` is `ahead`; `main...v0.4.0` is `behind`). Fixed: accept `ahead` or `identical`, with explicit parentheses around each `test -o` pair. Found by the 2026-12-09 review.

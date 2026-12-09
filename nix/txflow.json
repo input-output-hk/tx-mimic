@@ -1,5 +1,6 @@
 {
-  "comment": "txflow (input-output-hk/txflow) as tx-mimic builds it: this commit, with no patches. A release tag v<version>, or, for a version named <release>-unstable-<date>, a commit on txflow's main after that release. Read by flake.nix (nix/txflow.nix) and scripts/txflow.sh. design-history.md D27.",
+  "comment": "txflow (input-output-hk/txflow) as tx-mimic builds it: this commit, with no patches. A release tag v<version>, or, for a version named <release>-unstable-<date>, a commit on txflow's main after that release. `hash` is the SRI NAR hash of GitHub's archive of that commit (fetchFromGitHub); scripts/check-packaging.sh recomputes it. Read by flake.nix (nix/txflow.nix) and scripts/txflow.sh. design-history.md D27.",
   "version": "0.4.0-unstable-2026-12-07",
-  "rev": "20c4744971bcf3ebdf49e5c21c47fc88e62a4ae8"
+  "rev": "20c4744971bcf3ebdf49e5c21c47fc88e62a4ae8",
+  "hash": "sha256-F/J//QE0jPuMbMLbgLh711nVfWkT5SIhL8U5o1MO+R8="
 }
